@@ -1,0 +1,12 @@
+# Godot 4+ specific ignores
+.godot/
+/android/
+
+# Scratch/temp files (see CLAUDE.md)
+/.temp/
+
+# godot-mcp local install (see docs/godot-mcp.md)
+/tools/godot-mcp/node_modules/
+
+# godot-ai updater backups (see docs/godot-ai.md)
+/addons/.godot_ai_update/

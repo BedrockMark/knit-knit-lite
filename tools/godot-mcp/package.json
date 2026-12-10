@@ -1,0 +1,8 @@
+{
+  "name": "knit-knit-lite-godot-mcp",
+  "private": true,
+  "description": "Project-local install of @coding-solo/godot-mcp for Claude Code (see docs/godot-mcp.md)",
+  "dependencies": {
+    "@coding-solo/godot-mcp": "0.1.1"
+  }
+}
