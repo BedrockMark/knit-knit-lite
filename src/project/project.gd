@@ -19,13 +19,18 @@ static func from_pattern(p_pattern: Pattern) -> Project:
 
 ## The pattern's name, or its Product Template's (e.g. "Scarf").
 func title() -> String:
-	return pattern.name if not pattern.name.is_empty() else String(pattern.template).capitalize()
+	return pattern.title()
 
 
 ## Where the knitting has got to, e.g. "Scarf, row 12".
 func progress_text() -> String:
-	if session.phase() == KnittingSession.Phase.CASTING_ON:
-		return "%s, casting on" % title()
+	match session.phase():
+		KnittingSession.Phase.CASTING_ON:
+			return "%s, casting on" % title()
+		KnittingSession.Phase.BINDING_OFF:
+			return "%s, binding off" % title()
+		KnittingSession.Phase.FINISHED:
+			return "%s, bound off" % title()
 	return "%s, %s %d" % [title(), "round" if pattern.in_the_round else "row", session.current_round()]
 
 
@@ -36,4 +41,4 @@ func is_finished() -> bool:
 ## The Product this project became once its last stitch was bound off.
 func to_product() -> Product:
 	assert(is_finished(), "only a bound-off project is a product")
-	return Product.new(pattern, session.action_log(), session.deviations())
+	return Product.new(pattern, session.action_log(), pattern.yarns(), session.deviations(), session.stitch_graph())

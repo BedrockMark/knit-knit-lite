@@ -6,6 +6,8 @@ extends Control
 ## stitch counters and the Stitch Palette sit around it. Flat work turns at the
 ## end of each row. Backspace tinks. Binding off the last stitch makes a Product.
 
+## An action was made or tinked (emitted before `product_made` on the last bind-off).
+signal project_changed
 ## The project's last stitch was bound off.
 signal product_made(product: Product)
 ## The player asked to go back to the main menu.
@@ -16,6 +18,7 @@ const CAMERA_FOLLOW_RATE := 4.0
 const PANEL_COLOUR := Color(0.99, 0.96, 0.9, 0.92)
 const TEXT_COLOUR := Color(0.22, 0.17, 0.14)
 const HINT_COLOUR := Color(0.1, 0.45, 0.85)
+const PROBLEM_COLOUR := Color(0.7, 0.2, 0.15)
 const BACKGROUND := Color(0.95, 0.92, 0.86)
 
 var _project: Project
@@ -35,6 +38,7 @@ var _palette: StitchPalette
 var _title: Label
 var _counter: Label
 var _hint: Label
+var _save_problem: Label
 var _completion: PanelContainer
 var _completion_text: Label
 var _fps_label: Label
@@ -49,6 +53,16 @@ func open(project: Project) -> void:
 
 func project() -> Project:
 	return _project
+
+
+## Tells the player the project could not be saved (`message`), or clears that once saved.
+func show_save_problem(message: String) -> void:
+	_save_problem.text = message
+	_save_problem.visible = not message.is_empty()
+
+
+func save_problem() -> String:
+	return _save_problem.text
 
 
 func _ready() -> void:
@@ -80,6 +94,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		if _project.session.tink() == KnittingSession.Result.ACCEPTED:
 			_show_progress()
+			project_changed.emit()
 		return
 	var action: StringName = KnittingInput.session_action_for(event)
 	if action.is_empty():
@@ -88,6 +103,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _project.session.apply(action) != KnittingSession.Result.ACCEPTED:
 		return
 	_show_progress()
+	project_changed.emit()
 	if _project.is_finished():
 		_show_completion()
 		product_made.emit(_project.to_product())
@@ -233,6 +249,10 @@ func _build_panels() -> void:
 	bar.add_child(_title)
 	_counter = _label("", 16)
 	bar.add_child(_counter)
+	_save_problem = _label("", 16)
+	_save_problem.add_theme_color_override("font_color", PROBLEM_COLOUR)
+	_save_problem.visible = false
+	bar.add_child(_save_problem)
 	_hint = _label("", 20)
 	_hint.add_theme_color_override("font_color", HINT_COLOUR)
 	_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL

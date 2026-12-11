@@ -21,6 +21,13 @@ func test_each_cast_on_action_adds_one_loop() -> void:
 	assert_eq(session.expected_action(), CAST_ON)
 
 
+func test_apply_all_stops_at_the_first_rejected_action_and_names_it() -> void:
+	var session: KnittingSession = KnittingSession.in_the_round(2, [[K, K]])
+	assert_eq(session.apply_all([CAST_ON, CAST_ON, K]), -1, "all accepted")
+	assert_eq(session.apply_all([K, CAST_ON, K]), 1, "no casting on once knitting")
+	assert_eq(session.action_log(), [CAST_ON, CAST_ON, K, K] as Array[StringName], "nothing after the rejected one")
+
+
 func test_the_round_joins_after_the_last_cast_on_loop() -> void:
 	var session: KnittingSession = KnittingSession.in_the_round(4, [[K, K, K, K]])
 	_apply_all(session, [CAST_ON, CAST_ON, CAST_ON, CAST_ON])

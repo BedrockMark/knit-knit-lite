@@ -101,6 +101,15 @@ func apply(action: StringName) -> Result:
 	return Result.ACCEPTED
 
 
+## Applies `actions` in order, stopping at the first one rejected. Returns that
+## action's index, or -1 when every action was accepted.
+func apply_all(actions: Array[StringName]) -> int:
+	for i: int in actions.size():
+		if apply(actions[i]) != Result.ACCEPTED:
+			return i
+	return -1
+
+
 ## Tinks the most recent action, leaving the session as if it had never been
 ## made (Deviations included). Goes back to the start of the action's round and
 ## replays the round's earlier actions, so a tink costs at most one round.

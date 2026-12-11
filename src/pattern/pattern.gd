@@ -36,9 +36,26 @@ func _init(p_template: StringName, p_in_the_round: bool, p_cast_on_count: int, p
 		row_colours.append(DEFAULT_COLOUR)
 
 
+## The pattern's name, or its Product Template's (e.g. "Scarf").
+func title() -> String:
+	return name if not name.is_empty() else String(template).capitalize()
+
+
 ## The yarn row `row` (1-based) is knitted in.
 func yarn_for_row(row: int) -> Yarn:
 	return Yarn.new(row_colours[row - 1], yarn_weight)
+
+
+## Each distinct yarn the rows are knitted in, in the order they first appear.
+func yarns() -> Array[Yarn]:
+	var colours: Array[Color] = []
+	for colour: Color in row_colours:
+		if not colour in colours:
+			colours.append(colour)
+	var result: Array[Yarn] = []
+	for colour: Color in colours:
+		result.append(Yarn.new(colour, yarn_weight))
+	return result
 
 
 ## Stitches on the needle after each row.

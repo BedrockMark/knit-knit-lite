@@ -87,6 +87,21 @@ func test_binding_off_the_last_stitch_makes_a_product() -> void:
 	assert_eq(project.session.phase(), KnittingSession.Phase.FINISHED, "a product cannot be tinked")
 
 
+func test_every_accepted_action_and_tink_signals_a_project_change_and_nothing_else_does() -> void:
+	_open(_garter_pattern(2))
+	var changes: Array[int] = [0]
+	_screen.project_changed.connect(func() -> void: changes[0] += 1)
+	_press(KEY_K)
+	_press(KEY_BACKSPACE)
+	assert_eq(changes[0], 0, "nothing to knit or tink before casting on")
+	_press(KEY_C, ROW_WIDTH)
+	_press(KEY_C)
+	assert_eq(changes[0], ROW_WIDTH, "one per loop cast on, none for the extra press")
+	_press(KEY_K)
+	_press(KEY_BACKSPACE)
+	assert_eq(changes[0], ROW_WIDTH + 2)
+
+
 func test_knitting_and_tinking_late_in_a_full_size_scarf_stays_within_a_frame() -> void:
 	# 60 stitches by 250 rows: 15,000 stitches knitted before the screen opens.
 	var width: int = 60

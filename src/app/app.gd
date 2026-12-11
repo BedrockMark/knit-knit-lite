@@ -1,44 +1,120 @@
 class_name App
 extends Node
-## The game's root: switches between the main menu and Creation Mode, and keeps
-## projects in progress (their screens, so the work in progress stays relaxed)
-## and finished Products in memory until saving exists (ticket 07).
+## The game's root: switches between the main menu and Creation Mode. Projects
+## in progress autosave to the save folder after every action and tink, and the
+## menu lists them to resume; binding off saves the Product and removes the
+## Project. Screens of projects opened this run are kept (not freed) so their
+## relaxed work in progress survives going back to the menu.
 
-var _screens_in_progress: Array[CreationModeScreen] = []
-var _products: Array[Product] = []
+## The save folder used when none is set and no `--save-dir=<path>` user argument is given.
+const DEFAULT_SAVE_DIR := "user://saves"
+const UNSAVED_PROJECT := "Not saved! Your last stitches will be lost if you quit."
+const UNSAVED_PRODUCT := "The finished product could not be saved; it is kept as a project to try again."
+
+## Where Patterns, Projects and Products are saved; set before adding the App to
+## the tree to use another folder.
+var saves: SaveFolder
+
+## Screens of projects opened this run, by project id.
+var _screens: Dictionary[String, CreationModeScreen] = {}
 var _current: Control
+## Shown on the menu once, e.g. why a project could not be opened.
+var _message: String = ""
 
 
 func _ready() -> void:
+	if saves == null:
+		saves = SaveFolder.new(_save_dir())
 	_show_menu()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		for screen: CreationModeScreen in _screens.values():
+			if is_instance_valid(screen) and not screen.is_inside_tree():
+				screen.free()
 
 
 func _show_menu() -> void:
 	var menu: MainMenu = MainMenu.new()
-	for screen: CreationModeScreen in _screens_in_progress:
-		menu.projects_in_progress.append(screen.project().progress_text())
-	menu.products_made = _products.size()
+	menu.projects_in_progress = saves.projects()
+	menu.products_made = saves.products().size()
+	menu.message = _message
+	_message = ""
 	menu.new_project_requested.connect(_start_project)
-	menu.continue_requested.connect(func(index: int) -> void: _show(_screens_in_progress[index]))
+	menu.continue_requested.connect(_continue_project)
 	_show(menu)
 
 
 func _start_project(template: StringName) -> void:
+	var project: Project = Project.from_pattern(ProductTemplates.create(template))
+	var id: String = saves.save_project(project)
+	if id.is_empty():
+		_message = "The new project could not be saved, so it was not started."
+		_show_menu()
+		return
+	_open_project(id, project)
+
+
+func _continue_project(id: String) -> void:
+	if _screens.has(id):
+		_show(_screens[id])
+		return
+	var loaded: LoadResult = saves.load_project(id)
+	if not loaded.is_ok():
+		_message = loaded.error
+		_show_menu()
+		return
+	var project: Project = loaded.value as Project
+	if project.is_finished():
+		# Bound off, but its Product could not be saved at the time.
+		_message = (("Your %s is finished and now kept with your products." % project.title().to_lower())
+			if _save_product(id, project) else UNSAVED_PRODUCT)
+		_show_menu()
+		return
+	_open_project(id, project)
+
+
+func _open_project(id: String, project: Project) -> void:
 	var screen: CreationModeScreen = CreationModeScreen.new()
-	screen.open(Project.from_pattern(ProductTemplates.create(template)))
-	screen.product_made.connect(func(product: Product) -> void:
-		_products.append(product)
-		_screens_in_progress.erase(screen))
+	screen.open(project)
+	screen.project_changed.connect(func() -> void:
+		# A bound-off project is saved as its Product instead.
+		if not project.is_finished():
+			screen.show_save_problem(UNSAVED_PROJECT if saves.save_project(project, id).is_empty() else ""))
+	screen.product_made.connect(func(_product: Product) -> void:
+		if _save_product(id, project):
+			_screens.erase(id)
+		else:
+			screen.show_save_problem(UNSAVED_PRODUCT))
 	screen.menu_requested.connect(_show_menu)
-	_screens_in_progress.append(screen)
+	_screens[id] = screen
 	_show(screen)
+
+
+## Saves the Product the project `id` became and removes the project. If the
+## Product cannot be saved, the bound-off project is kept instead so nothing is
+## lost, and opening it later tries again. Returns whether the Product was saved.
+func _save_product(id: String, project: Project) -> bool:
+	if saves.save_product(project.to_product()).is_empty():
+		saves.save_project(project, id)
+		return false
+	saves.delete_project(id)
+	return true
 
 
 ## Replaces the current screen; screens of projects in progress are kept, not freed.
 func _show(screen: Control) -> void:
 	if _current != null:
 		remove_child(_current)
-		if not (_current is CreationModeScreen and _current in _screens_in_progress):
+		if not (_current is CreationModeScreen and _current in _screens.values()):
 			_current.queue_free()
 	_current = screen
 	add_child(screen)
+
+
+static func _save_dir() -> String:
+	for argument: String in OS.get_cmdline_user_args():
+		if argument.begins_with("--save-dir="):
+			return argument.trim_prefix("--save-dir=")
+	return DEFAULT_SAVE_DIR
