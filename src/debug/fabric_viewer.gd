@@ -2,12 +2,15 @@ extends Node3D
 ## Debug viewer: knits a scripted piece through the knitting core (following its
 ## expected actions through to the bind-off), relaxes it and renders it with an
 ## orbit camera.
-## Keys: 1 = beanie, 2 = stockinette swatch, 3 = garter swatch,
+## Keys: 1 = beanie, 2 = stockinette swatch, 3 = garter swatch, 4 = lace and
+## increases swatch, 5 = beanie with one missed crown decrease,
 ## Space = re-knit stitch by stitch (incremental relaxation), F = fully relax.
 ## Run with `-- --screenshot=<path>` to save a screenshot and quit;
-## `--fabric=beanie|stockinette|garter` and `--pitch=<deg>` pick what and from where.
+## `--fabric=<name>` (see FABRICS) and `--pitch=<deg>` pick what and from where.
 
-const FABRICS: Array[StringName] = [&"beanie", &"stockinette", &"garter"]
+const FABRICS: Array[StringName] = [&"beanie", &"stockinette", &"garter", &"lace", &"missed"]
+## Action index of the first crown decrease in the beanie, knitted plain in "missed".
+const MISSED_DECREASE_AT := 40 + 10 * 40 + 3
 const STITCHES_PER_FRAME := 4
 
 var _yarn: Yarn = Yarn.new(Color(0.85, 0.45, 0.4), Yarn.Weight.BULKY)
@@ -35,7 +38,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if key == null or not key.pressed or key.echo:
 		return
 	match key.keycode:
-		KEY_1, KEY_2, KEY_3:
+		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5:
 			_show(FABRICS[key.keycode - KEY_1])
 		KEY_SPACE:
 			_session = _new_session()
@@ -53,7 +56,7 @@ func _process(_delta: float) -> void:
 		if _session.phase() == KnittingSession.Phase.FINISHED:
 			_animating = false
 			break
-		_session.apply(_session.expected_action())
+		_session.apply(_next_action())
 		_relaxer.relax_incrementally(_session.stitch_graph())
 	_draw()
 
@@ -64,7 +67,7 @@ func _show(fabric: StringName) -> void:
 	_animating = false
 	_session = _new_session()
 	while _session.phase() != KnittingSession.Phase.FINISHED:
-		_session.apply(_session.expected_action())
+		_session.apply(_next_action())
 	_relaxer = FabricRelaxer.relaxed(_session.stitch_graph(), _yarn.stitch_size())
 	_draw()
 	var bounds: AABB = AABB(_relaxer.frame(0).position, Vector3.ZERO)
@@ -80,13 +83,52 @@ func _draw() -> void:
 	_renderer.show_fabric(_session.stitch_graph(), _relaxer, _yarn.stitch_size(), _yarn.colour)
 
 
+## The expected action, a knit for uncharted loops, or the planted mistake.
+func _next_action() -> StringName:
+	if _fabric == &"missed" and _session.action_log().size() == MISSED_DECREASE_AT:
+		return StitchTypes.KNIT
+	var action: StringName = _session.expected_action()
+	return StitchTypes.KNIT if action.is_empty() else action
+
+
 func _new_session() -> KnittingSession:
 	match _fabric:
 		&"stockinette":
 			return KnittingSession.flat(16, _rows(16, 20))
 		&"garter":
 			return KnittingSession.flat(16, _rows(16, 20, true))
+		&"lace":
+			return KnittingSession.flat(16, _lace_chart())
 	return KnittingSession.in_the_round(40, _beanie_chart())
+
+
+## Stockinette with eyelet rows (k1, yo, k2tog, ..., k1), then a widening section
+## (k1, m1R, k to the last stitch, m1L, k1) and a narrowing one (k1, ssk, k, k2tog, k1).
+func _lace_chart() -> Array[Array]:
+	var k: StringName = StitchTypes.KNIT
+	var chart: Array[Array] = _rows(16, 4)
+	var eyelets: Array[StringName] = [k]
+	eyelets.append_array(_repeat([StitchTypes.YO, StitchTypes.K2TOG], 7))
+	eyelets.append(k)
+	for i: int in 2:
+		chart.append(eyelets)
+		chart.append_array(_rows(16, 3))
+	var width: int = 16
+	for i: int in 3:
+		var widen: Array[StringName] = [k, StitchTypes.M1R]
+		widen.append_array(_repeat([k], width - 2))
+		widen.append_array([StitchTypes.M1L, k])
+		chart.append(widen)
+		width += 2
+		chart.append(_repeat([k], width))
+	for i: int in 3:
+		var narrow: Array[StringName] = [k, StitchTypes.SSK]
+		narrow.append_array(_repeat([k], width - 6))
+		narrow.append_array([StitchTypes.K2TOG, k])
+		chart.append(narrow)
+		width -= 2
+		chart.append(_repeat([k], width))
+	return chart
 
 
 ## `rows` chart rows of `width` stitches.

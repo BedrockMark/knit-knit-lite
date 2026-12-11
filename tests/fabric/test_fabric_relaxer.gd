@@ -155,3 +155,48 @@ func _bounds(graph: StitchGraph, relaxer: FabricRelaxer) -> AABB:
 	for id: int in graph.size():
 		bounds = bounds.expand(relaxer.frame(id).position)
 	return bounds
+
+
+func test_a_missed_crown_decrease_leaves_a_measurably_wider_top() -> void:
+	var correct: StitchGraph = Knitted.follow_chart(Knitted.beanie_session())
+	var missed: StitchGraph = Knitted.beanie_with_missed_decrease()
+	var correct_top: float = _last_knitted_round_circumference(correct)
+	var missed_top: float = _last_knitted_round_circumference(missed)
+	assert_true(missed_top > correct_top * 1.15, "missed %.3f vs correct %.3f" % [missed_top, correct_top])
+
+
+func test_increases_relax_into_place_without_artefacts() -> void:
+	# An eyelet row (k1, yo, k2tog repeats) and make-one increases at both edges.
+	var k: StringName = StitchTypes.KNIT
+	var p: StringName = StitchTypes.PURL
+	var eyelets: Array[StringName] = [k]
+	eyelets.append_array(Knitted.repeat([StitchTypes.YO, StitchTypes.K2TOG], 4))
+	eyelets.append(k)
+	var widen: Array[StringName] = [k, StitchTypes.M1R]
+	widen.append_array(Knitted.repeat([k], 8))
+	widen.append_array([StitchTypes.M1L, k])
+	var chart: Array[Array] = [Knitted.repeat([k], 10), Knitted.repeat([p], 10), eyelets,
+		Knitted.repeat([p], 10), widen, Knitted.repeat([p], 12)]
+	var graph: StitchGraph = Knitted.follow_chart(KnittingSession.flat(10, chart))
+	var relaxer: FabricRelaxer = FabricRelaxer.relaxed(graph, STITCH_SIZE)
+	var bounds: AABB = _bounds(graph, relaxer)
+	assert_true(bounds.size.z < STITCH_SIZE.x * 0.1, "flat (depth %.4f)" % bounds.size.z)
+	for round_index: int in graph.round_count():
+		var row: Array[Stitch] = graph.stitches_in_round(round_index)
+		# Flat rows are worked right to left (-x) on odd rows, left to right on even ones.
+		var direction: Vector3 = Vector3.LEFT if round_index % 2 == 1 else Vector3.RIGHT
+		for i: int in range(1, row.size()):
+			var step: Vector3 = relaxer.frame(row[i].id).position - relaxer.frame(row[i - 1].id).position
+			assert_true(step.dot(direction) > STITCH_SIZE.x * 0.3,
+				"row %d stitches %d-%d stay in working order (%.3f)" % [round_index, row[i - 1].id, row[i].id, step.dot(direction)])
+			assert_true(step.length() < STITCH_SIZE.x * 1.5, "row %d stitches %d-%d stay together" % [round_index, row[i - 1].id, row[i].id])
+		for stitch: Stitch in row:
+			for loop: int in stitch.below:
+				var rise: float = relaxer.frame(stitch.id).position.y - relaxer.frame(loop).position.y
+				assert_true(rise > STITCH_SIZE.y * 0.4, "stitch %d sits above loop %d (%.3f)" % [stitch.id, loop, rise])
+
+
+func _last_knitted_round_circumference(graph: StitchGraph) -> float:
+	var relaxer: FabricRelaxer = FabricRelaxer.relaxed(graph, STITCH_SIZE)
+	# The last round is the bind-off; measure the round it sits on.
+	return _circumference(graph, relaxer, graph.round_count() - 2)

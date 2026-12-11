@@ -21,8 +21,9 @@ static func _build(type: StringName) -> Mesh:
 	match type:
 		KnittingSession.CAST_ON, KnittingSession.BIND_OFF:
 			return _merge([_leg(Vector2(-0.5, 0.0), Vector2(0.5, 0.0), LEG_RADIUS * 0.8)])
-		StitchTypes.PURL:
-			# A horizontal bump standing out of the fabric.
+		StitchTypes.PURL, StitchTypes.SSP, StitchTypes.M1LP, StitchTypes.M1RP:
+			# A horizontal bump standing out of the fabric. (Purlwise wrong-side
+			# twins only show from the right side when worked on a right-side row.)
 			return _merge([
 				_leg(Vector2(-0.5, 0.0), Vector2(0.0, 0.2), LEG_RADIUS * 1.1, 0.1),
 				_leg(Vector2(0.0, 0.2), Vector2(0.5, 0.0), LEG_RADIUS * 1.1, 0.1),
@@ -38,6 +39,28 @@ static func _build(type: StringName) -> Mesh:
 				_leg(Vector2(0.0, -0.5), Vector2(-0.45, 0.85), LEG_RADIUS),
 				_leg(Vector2(0.0, -0.5), Vector2(0.45, 0.85), LEG_RADIUS),
 				_leg(Vector2(-0.35, -0.5), Vector2(0.5, 0.75), LEG_RADIUS * 0.9, 0.08),
+			])
+		StitchTypes.SSK:
+			# Left-leaning mirror of k2tog.
+			return _merge([
+				_leg(Vector2(0.0, -0.5), Vector2(-0.45, 0.85), LEG_RADIUS),
+				_leg(Vector2(0.0, -0.5), Vector2(0.45, 0.85), LEG_RADIUS),
+				_leg(Vector2(0.35, -0.5), Vector2(-0.5, 0.75), LEG_RADIUS * 0.9, 0.08),
+			])
+		StitchTypes.YO:
+			# An open loop: the hole a yarn over leaves.
+			var ring: TorusMesh = TorusMesh.new()
+			ring.inner_radius = 0.28
+			ring.outer_radius = 0.28 + 2.0 * LEG_RADIUS * 0.8
+			ring.rings = 16
+			ring.ring_segments = 8
+			return _merge([[ring, Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3(0.0, 0.2, 0.0))]])
+		StitchTypes.M1L, StitchTypes.M1R:
+			# A twisted "V" whose legs cross at the base, leaning the way it is named.
+			var lean: float = -0.12 if type == StitchTypes.M1L else 0.12
+			return _merge([
+				_leg(Vector2(0.12, -0.5), Vector2(-0.42 + lean, 0.85), LEG_RADIUS),
+				_leg(Vector2(-0.12, -0.5), Vector2(0.42 + lean, 0.85), LEG_RADIUS, 0.06),
 			])
 		_:
 			# Knit "V" (also the fallback for stitch types without their own mesh yet).

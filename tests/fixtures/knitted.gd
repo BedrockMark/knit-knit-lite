@@ -84,3 +84,24 @@ static func swatch(cast_on_count: int, rows: int, garter: bool = false) -> Stitc
 		assert(not action.is_empty(), "swatch chart ran out")
 		session.apply(action)
 	return session.stitch_graph()
+
+
+## Follows the chart to the bind-off, knitting uncharted loops, but makes
+## `swap` instead of the expected action at action index `swap_at`.
+static func follow_chart(session: KnittingSession, swap_at: int = -1, swap: StringName = &"") -> StitchGraph:
+	var index: int = 0
+	while session.phase() != KnittingSession.Phase.FINISHED:
+		var action: StringName = session.expected_action()
+		if action.is_empty():
+			action = K
+		if index == swap_at:
+			action = swap
+		var result: KnittingSession.Result = session.apply(action)
+		assert(result == KnittingSession.Result.ACCEPTED, "fixture action rejected: %s" % action)
+		index += 1
+	return session.stitch_graph()
+
+
+## The beanie with the first crown decrease knitted as a plain knit instead.
+static func beanie_with_missed_decrease() -> StitchGraph:
+	return follow_chart(beanie_session(), BEANIE_CAST_ON + 6 * BEANIE_CAST_ON + 3, K)

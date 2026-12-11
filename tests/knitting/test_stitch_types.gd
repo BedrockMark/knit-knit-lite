@@ -32,7 +32,9 @@ func test_k2tog_default_shortcut_is_t() -> void:
 
 
 func test_registry_lists_defined_stitch_types() -> void:
-	assert_eq(StitchTypes.ids(), [StitchTypes.KNIT, StitchTypes.PURL, StitchTypes.K2TOG, StitchTypes.P2TOG])
+	assert_eq(StitchTypes.ids(), [StitchTypes.KNIT, StitchTypes.PURL, StitchTypes.K2TOG, StitchTypes.P2TOG,
+		StitchTypes.SSK, StitchTypes.SSP, StitchTypes.YO, StitchTypes.M1L, StitchTypes.M1R,
+		StitchTypes.M1LP, StitchTypes.M1RP])
 
 
 func test_unknown_id_is_not_a_stitch_type() -> void:
@@ -70,3 +72,29 @@ func test_default_shortcuts_are_unique() -> void:
 		var key: Key = StitchTypes.get_type(id).default_shortcut
 		assert_false(seen.has(key), "%s shares a shortcut with %s" % [id, seen.get(key, &"")])
 		seen[key] = id
+
+
+func test_ssk_is_a_left_leaning_decrease_worked_as_ssp_on_the_wrong_side() -> void:
+	var ssk: StitchType = StitchTypes.get_type(StitchTypes.SSK)
+	assert_eq(ssk.abbreviation, "ssk")
+	assert_eq([ssk.loops_consumed, ssk.loops_produced], [2, 1])
+	assert_eq(ssk.wrong_side_opposite, StitchTypes.SSP)
+	assert_eq(ssk.default_shortcut, KEY_S)
+
+
+func test_increases_make_a_loop_without_consuming_one() -> void:
+	for id: StringName in [StitchTypes.YO, StitchTypes.M1L, StitchTypes.M1R, StitchTypes.M1LP, StitchTypes.M1RP]:
+		var type: StitchType = StitchTypes.get_type(id)
+		assert_eq([type.loops_consumed, type.loops_produced], [0, 1], id)
+
+
+func test_a_yarn_over_is_a_yarn_over_on_either_side() -> void:
+	assert_eq(StitchTypes.get_type(StitchTypes.YO).wrong_side_opposite, StitchTypes.YO)
+	assert_eq(StitchTypes.get_type(StitchTypes.YO).default_shortcut, KEY_Y)
+
+
+func test_make_ones_have_purlwise_wrong_side_twins() -> void:
+	assert_eq(StitchTypes.get_type(StitchTypes.M1L).wrong_side_opposite, StitchTypes.M1LP)
+	assert_eq(StitchTypes.get_type(StitchTypes.M1R).wrong_side_opposite, StitchTypes.M1RP)
+	assert_eq(StitchTypes.get_type(StitchTypes.M1L).default_shortcut, KEY_L)
+	assert_eq(StitchTypes.get_type(StitchTypes.M1R).default_shortcut, KEY_R)

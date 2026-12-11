@@ -3,7 +3,7 @@ extends RefCounted
 ## The Fabric Relaxer (ADR 0001): turns a Stitch Graph into a 3D frame per
 ## stitch. Springs join needle neighbours in the same round (rest width) and
 ## each stitch to the stitch(es) it was pulled through (rest height), with weak
-## bending springs for smoothness. Work in the round starts from a cylinder
+## bending and shear springs for smoothness. Work in the round starts from a cylinder
 ## whose radius per round follows that round's stitch count, so decreases close
 ## the crown. Deterministic: the same graph always relaxes to the same frames.
 
@@ -15,10 +15,18 @@ const INCREMENTAL_WINDOW_ROUNDS := 2
 ## Knitted fabric bunches up along the round far more easily than it stretches:
 ## springs along the round resist compression only this much (relative to
 ## stretch), so a round squeezed by decreases shrinks smoothly instead of buckling.
-const ROUND_GIVE := 0.05
-## Weak bending springs along the round and up the fabric smooth the surface.
+const ROUND_GIVE := 1.0
+## Weak bending springs along the round and up the fabric smooth the surface;
+## along the round they also resist compression in full, which keeps a squeezed
+## round (e.g. one with increases) from folding stitches past each other.
 const ROUND_BENDING_STIFFNESS := 0.1
 const COLUMN_BENDING_STIFFNESS := 0.1
+## Increases have no loop below; they are loosely tied to their neighbours' loops
+## instead (stiffer ties squeeze an increase out past its neighbour).
+const INCREASE_ANCHOR_STIFFNESS := 0.2
+## Diagonal springs from a stitch to its neighbour's loop below keep plain stitches
+## above their own loops.
+const SHEAR_STIFFNESS := 0.3
 
 ## Rest width (along the round) and height (between rounds) of one stitch.
 var _size: Vector2
@@ -130,16 +138,16 @@ func _parent_centre(stitch: Stitch) -> Vector3:
 	return centre / stitch.below.size()
 
 
-## A stitch with nothing below sits one stitch further on from its neighbour,
-## in working direction.
+## A stitch with nothing below (an increase) starts half a stitch on from its
+## neighbour in working direction, between it and the next stitch.
 func _beside_position(graph: StitchGraph, stitch: Stitch) -> Vector3:
 	if stitch.needle_neighbour == Stitch.NONE:
 		return Vector3.ZERO
 	var neighbour: Vector3 = _positions[stitch.needle_neighbour]
 	if not graph.is_in_the_round():
-		return neighbour + Vector3(_size.x if stitch.wrong_side else -_size.x, 0.0, 0.0)
+		return neighbour + Vector3(0.5 * _size.x if stitch.wrong_side else -0.5 * _size.x, 0.0, 0.0)
 	var radius: float = maxf(Vector2(neighbour.x, neighbour.z).length(), _size.x)
-	return neighbour.rotated(Vector3.DOWN, _size.x / radius)
+	return neighbour.rotated(Vector3.DOWN, 0.5 * _size.x / radius)
 
 
 func _round_sizes(graph: StitchGraph) -> PackedInt32Array:
@@ -198,7 +206,20 @@ func _build_springs(graph: StitchGraph, first_movable: int) -> void:
 			if i > 0:
 				_add_spring(row[i - 1].id, stitch.id, width, 1.0, ROUND_GIVE, first_movable)
 			if i > 1:
-				_add_spring(row[i - 2].id, stitch.id, bend_rest, ROUND_BENDING_STIFFNESS, ROUND_BENDING_STIFFNESS * ROUND_GIVE, first_movable)
+				_add_spring(row[i - 2].id, stitch.id, bend_rest, ROUND_BENDING_STIFFNESS, ROUND_BENDING_STIFFNESS, first_movable)
+			if i > 0 and _are_side_by_side_plain_stitches(graph, row[i - 1], stitch):
+				# Shear: each plain stitch stays above its own loop, not beside it.
+				var diagonal: float = Vector2(width, height).length()
+				_add_spring(row[i - 1].below[0], stitch.id, diagonal, SHEAR_STIFFNESS, SHEAR_STIFFNESS, first_movable)
+				_add_spring(stitch.below[0], row[i - 1].id, diagonal, SHEAR_STIFFNESS, SHEAR_STIFFNESS, first_movable)
+			if stitch.below.is_empty() and round_index > 0:
+				# An increase hangs in the gap between its neighbours' loops below.
+				if i > 0 and not row[i - 1].below.is_empty():
+					_add_spring(row[i - 1].below[-1], stitch.id, Vector2(width * 0.5, height).length(),
+						INCREASE_ANCHOR_STIFFNESS, INCREASE_ANCHOR_STIFFNESS, first_movable)
+				if i < n - 1 and not row[i + 1].below.is_empty():
+					_add_spring(row[i + 1].below[0], stitch.id, Vector2(width * 0.5, height).length(),
+						INCREASE_ANCHOR_STIFFNESS, INCREASE_ANCHOR_STIFFNESS, first_movable)
 			var parent_rest: float = height if stitch.below.size() < 2 else Vector2(width * 0.5, height).length()
 			for parent: int in stitch.below:
 				_add_spring(parent, stitch.id, parent_rest, 1.0, 1.0, first_movable)
@@ -208,8 +229,18 @@ func _build_springs(graph: StitchGraph, first_movable: int) -> void:
 		if ring and n > 2:
 			# Close the ring: the round's last stitch sits beside its first.
 			_add_spring(row[n - 1].id, row[0].id, width, 1.0, ROUND_GIVE, first_movable)
-			_add_spring(row[n - 2].id, row[0].id, bend_rest, ROUND_BENDING_STIFFNESS, ROUND_BENDING_STIFFNESS * ROUND_GIVE, first_movable)
-			_add_spring(row[n - 1].id, row[1].id, bend_rest, ROUND_BENDING_STIFFNESS, ROUND_BENDING_STIFFNESS * ROUND_GIVE, first_movable)
+			_add_spring(row[n - 2].id, row[0].id, bend_rest, ROUND_BENDING_STIFFNESS, ROUND_BENDING_STIFFNESS, first_movable)
+			_add_spring(row[n - 1].id, row[1].id, bend_rest, ROUND_BENDING_STIFFNESS, ROUND_BENDING_STIFFNESS, first_movable)
+
+
+## Two neighbouring stitches each pulled through one loop, the two loops
+## themselves neighbours.
+static func _are_side_by_side_plain_stitches(graph: StitchGraph, a: Stitch, b: Stitch) -> bool:
+	if a.below.size() != 1 or b.below.size() != 1:
+		return false
+	var loop_a: Stitch = graph.get_stitch(a.below[0])
+	var loop_b: Stitch = graph.get_stitch(b.below[0])
+	return loop_a.needle_neighbour == loop_b.id or loop_b.needle_neighbour == loop_a.id
 
 
 func _add_spring(a: int, b: int, rest: float, stretch: float, compress: float, first_movable: int) -> void:
@@ -261,15 +292,18 @@ func _update_frames(graph: StitchGraph) -> void:
 			tangent = -tangent
 		if tangent == Vector3.ZERO:
 			tangent = Vector3.LEFT
-		var up: Vector3 = Vector3.UP
+		# Up the column: from the loop(s) below to the stitch(es) above, through this one.
+		var up: Vector3 = Vector3.ZERO
 		var below: PackedInt32Array = graph.get_stitch(id).below
 		if not below.is_empty():
 			var parent: Vector3 = Vector3.ZERO
 			for p: int in below:
 				parent += _positions[p]
-			up = position - parent / below.size()
-		elif above_count[id] > 0:
-			up = above_sum[id] / above_count[id] - position
+			up += (position - parent / below.size()).normalized()
+		if above_count[id] > 0:
+			up += (above_sum[id] / above_count[id] - position).normalized()
+		if up.is_zero_approx():
+			up = Vector3.UP
 		var normal: Vector3 = up.cross(tangent).normalized()
 		if normal == Vector3.ZERO:
 			normal = Vector3.BACK

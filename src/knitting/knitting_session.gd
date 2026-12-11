@@ -5,6 +5,13 @@ extends RefCounted
 ## (construction method, cast-on count and chart) plus its action log.
 ##
 ## "Round" in this interface means the row in flat work.
+##
+## The chart is followed by loops, not by stitch count: each chart cell starts
+## at the loop of the left needle that its preceding cells consume up to. When a
+## Deviation consumes more or fewer loops than its cell, the chart realigns at
+## the next cell boundary, and loops no cell starts at (left over by a missed
+## decrease, or extra loops in later rounds) are uncharted: nothing is expected
+## of them and any stitch there is accepted without a Deviation.
 
 enum Phase { CASTING_ON, KNITTING, BINDING_OFF, FINISHED }
 enum Result { ACCEPTED, REJECTED }
@@ -13,18 +20,29 @@ enum Result { ACCEPTED, REJECTED }
 const CAST_ON := &"cast_on"
 ## The action that binds off one loop.
 const BIND_OFF := &"bind_off"
+const NO_CELL := -1
 
 var _in_the_round: bool
 var _cast_on_count: int
 var _chart_rounds: Array[Array]
-var _phase: Phase = Phase.CASTING_ON
-var _round: int = 0
+
+var _phase: Phase
+var _round: int
 ## Loop ids waiting to be worked, next one first.
-var _left_needle: Array[int] = []
+var _left_needle: Array[int]
 ## Loop ids made in the current round, in working order (bound-off loops too).
-var _right_needle: Array[int] = []
+var _right_needle: Array[int]
 var _graph: StitchGraph
-var _action_log: Array[StringName] = []
+var _action_log: Array[StringName]
+var _deviations: Array[Deviation]
+## The current round's chart cells as physical actions, in working order.
+var _row_cells: Array[StringName]
+## For each cell, the number of left-needle loops worked before it starts.
+var _row_cell_starts: PackedInt32Array
+## Loops taken off the left needle so far this round.
+var _loops_worked: int
+## Cells before this index have been worked (or skipped).
+var _cell_cursor: int
 
 
 ## A session knitted in the round. `chart_rounds` holds one array of stitch
@@ -46,7 +64,7 @@ func _init(p_in_the_round: bool, cast_on_count: int, chart_rounds: Array[Array])
 	_in_the_round = p_in_the_round
 	_cast_on_count = cast_on_count
 	_chart_rounds = chart_rounds
-	_graph = StitchGraph.new(p_in_the_round)
+	_reset()
 
 
 ## Makes one physical action on the needles (CAST_ON, BIND_OFF or a stitch type id).
@@ -54,28 +72,18 @@ func _init(p_in_the_round: bool, cast_on_count: int, chart_rounds: Array[Array])
 func apply(action: StringName) -> Result:
 	if not _is_possible(action):
 		return Result.REJECTED
-	_action_log.append(action)
-	if action == CAST_ON:
-		_right_needle.append(_graph.append(CAST_ON, _round, PackedInt32Array(), false))
-		if _right_needle.size() == _cast_on_count:
-			_phase = Phase.KNITTING
-			_start_next_round()
-		return Result.ACCEPTED
-	if action == BIND_OFF:
-		_phase = Phase.BINDING_OFF
-		var loop: int = _left_needle.pop_front()
-		_right_needle.append(_graph.append(BIND_OFF, _round, PackedInt32Array([loop]), is_wrong_side()))
-		if _left_needle.is_empty():
-			_phase = Phase.FINISHED
-		return Result.ACCEPTED
-	var type: StitchType = StitchTypes.get_type(action)
-	var below: PackedInt32Array = PackedInt32Array()
-	for i: int in type.loops_consumed:
-		below.append(_left_needle.pop_front())
-	for i: int in type.loops_produced:
-		_right_needle.append(_graph.append(action, _round, below, is_wrong_side()))
-	if _left_needle.is_empty():
-		_start_next_round()
+	_make(action)
+	return Result.ACCEPTED
+
+
+## Undoes the most recent action, as if it had never been made (Deviations included).
+func tink() -> Result:
+	if _action_log.is_empty():
+		return Result.REJECTED
+	var replay: Array[StringName] = _action_log.slice(0, -1)
+	_reset()
+	for action: StringName in replay:
+		_make(action)
 	return Result.ACCEPTED
 
 
@@ -100,7 +108,7 @@ func is_wrong_side() -> bool:
 
 ## The physical action the chart calls for next: a cast-on, the chart cell
 ## translated to the side being worked, a bind-off once the chart is knitted,
-## or &"" when the piece is finished.
+## or &"" for an uncharted loop or a finished piece.
 func expected_action() -> StringName:
 	match _phase:
 		Phase.CASTING_ON:
@@ -109,17 +117,12 @@ func expected_action() -> StringName:
 			return BIND_OFF
 		Phase.FINISHED:
 			return &""
-	var chart_index: int = _round - 1
-	if chart_index >= _chart_rounds.size():
-		return BIND_OFF if _right_needle.is_empty() else &""
-	var chart_round: Array = _chart_rounds[chart_index]
-	var position: int = _right_needle.size()
-	if position >= chart_round.size():
-		return &""
-	if not is_wrong_side():
-		return chart_round[position]
-	var cell: StringName = chart_round[chart_round.size() - 1 - position]
-	return StitchTypes.get_type(cell).wrong_side_opposite
+	var cell: int = _current_cell()
+	if cell != NO_CELL:
+		return _row_cells[cell]
+	if _round > _chart_rounds.size() and _right_needle.is_empty():
+		return BIND_OFF
+	return &""
 
 
 func stitch_graph() -> StitchGraph:
@@ -132,16 +135,104 @@ func action_log() -> Array[StringName]:
 	return _action_log.duplicate()
 
 
+## Stitches that differ from the pattern, in the order they were made.
+func deviations() -> Array[Deviation]:
+	return _deviations.duplicate()
+
+
+func _reset() -> void:
+	_phase = Phase.CASTING_ON
+	_round = 0
+	_left_needle = []
+	_right_needle = []
+	_graph = StitchGraph.new(_in_the_round)
+	_action_log = []
+	_deviations = []
+	_row_cells = []
+	_row_cell_starts = PackedInt32Array()
+	_loops_worked = 0
+	_cell_cursor = 0
+
+
 func _is_possible(action: StringName) -> bool:
 	if action == CAST_ON:
 		return _phase == Phase.CASTING_ON
 	if action == BIND_OFF:
 		# Binding off starts at the beginning of a round and then continues to the end.
 		return (_phase == Phase.BINDING_OFF
-			or (_phase == Phase.KNITTING and _right_needle.is_empty()))
+			or (_phase == Phase.KNITTING and (_right_needle.is_empty() or _left_needle.is_empty())))
 	if not StitchTypes.has(action) or _phase != Phase.KNITTING:
 		return false
-	return StitchTypes.get_type(action).loops_consumed <= _left_needle.size()
+	var consumed: int = StitchTypes.get_type(action).loops_consumed
+	return consumed == 0 or consumed <= _loops_available()
+
+
+## Loops the next stitch can take: those left this round, or the whole next
+## round when this one is worked to the end.
+func _loops_available() -> int:
+	return _left_needle.size() if not _left_needle.is_empty() else _right_needle.size()
+
+
+## Applies a possible action and logs it.
+func _make(action: StringName) -> void:
+	_action_log.append(action)
+	if action == CAST_ON:
+		_right_needle.append(_graph.append(CAST_ON, _round, PackedInt32Array(), false))
+		if _right_needle.size() == _cast_on_count:
+			_phase = Phase.KNITTING
+			_start_next_round()
+		return
+	var consumed: int = 1 if action == BIND_OFF else StitchTypes.get_type(action).loops_consumed
+	if _left_needle.is_empty() and (consumed > 0 or action == BIND_OFF):
+		# The round was held open for trailing chart cells (increases); this
+		# action skips them and starts the next round.
+		_record_deviation_if_unexpected(action)
+		_start_next_round()
+	_check_against_chart(action)
+	if action == BIND_OFF:
+		_phase = Phase.BINDING_OFF
+		var loop: int = _left_needle.pop_front()
+		_right_needle.append(_graph.append(BIND_OFF, _round, PackedInt32Array([loop]), is_wrong_side()))
+		if _left_needle.is_empty():
+			_phase = Phase.FINISHED
+		return
+	var type: StitchType = StitchTypes.get_type(action)
+	var below: PackedInt32Array = PackedInt32Array()
+	for i: int in type.loops_consumed:
+		below.append(_left_needle.pop_front())
+	_loops_worked += type.loops_consumed
+	for i: int in type.loops_produced:
+		_right_needle.append(_graph.append(action, _round, below, is_wrong_side()))
+	if _left_needle.is_empty() and _current_cell() == NO_CELL:
+		_start_next_round()
+
+
+## Records a Deviation if `action` differs from the charted action here, and
+## moves past the chart cell it was made at.
+func _check_against_chart(action: StringName) -> void:
+	if _phase == Phase.BINDING_OFF:
+		return
+	_record_deviation_if_unexpected(action)
+	var cell: int = _current_cell()
+	if cell != NO_CELL:
+		_cell_cursor = cell + 1
+
+
+func _record_deviation_if_unexpected(action: StringName) -> void:
+	var expected: StringName = expected_action()
+	if not expected.is_empty() and action != expected:
+		_deviations.append(Deviation.new(_graph.size(), _round, _right_needle.size(), expected, action))
+
+
+## The chart cell that starts at the next loop, or NO_CELL. Cells left behind
+## by a stitch that consumed more loops than charted are skipped.
+func _current_cell() -> int:
+	var cell: int = _cell_cursor
+	while cell < _row_cells.size() and _row_cell_starts[cell] < _loops_worked:
+		cell += 1
+	if cell < _row_cells.size() and _row_cell_starts[cell] == _loops_worked:
+		return cell
+	return NO_CELL
 
 
 ## Moves the finished round onto the left needle. In the round the first loop
@@ -153,3 +244,23 @@ func _start_next_round() -> void:
 	if not _in_the_round:
 		_left_needle.reverse()
 	_right_needle = []
+	_load_chart_row()
+
+
+func _load_chart_row() -> void:
+	_row_cells = []
+	_row_cell_starts = PackedInt32Array()
+	_loops_worked = 0
+	_cell_cursor = 0
+	var chart_index: int = _round - 1
+	if chart_index >= _chart_rounds.size():
+		return
+	var cells: Array = _chart_rounds[chart_index].duplicate()
+	if is_wrong_side():
+		cells.reverse()
+	var start: int = 0
+	for cell: StringName in cells:
+		var action: StringName = StitchTypes.get_type(cell).wrong_side_opposite if is_wrong_side() else cell
+		_row_cells.append(action)
+		_row_cell_starts.append(start)
+		start += StitchTypes.get_type(action).loops_consumed
