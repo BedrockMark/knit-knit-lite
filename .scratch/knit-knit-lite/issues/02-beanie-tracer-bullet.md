@@ -11,7 +11,7 @@
 - [x] Stitch Mesh Library interface with one procedural placeholder mesh per stitch type; renderer draws one instanced batch per stitch type, tinted by yarn colour
 - [x] Debug viewer scene shows the relaxed beanie with an orbit camera
 - [x] Invariant tests: a plain tube stays cylindrical with circumference ≈ stitches × rest width; crown decreases shrink the top opening below a threshold; same input gives same output
-- [ ] Screenshot of the beanie captured (via Godot MCP) and shown to the user for a go/no-go; if no-go, record a fallback ADR (shape template for the beanie only)
+- [x] Screenshot of the beanie captured (via Godot MCP) and shown to the user for a go/no-go; if no-go, record a fallback ADR (shape template for the beanie only)
 
 ## Comments
 
@@ -22,3 +22,4 @@
 - **Top hole:** the last 4 stitches leave a small opening, as on a real beanie before the tail is drawn through.
 - **Incremental relaxation** moves only the last 2 rounds; older fabric is held fixed. Full relaxation is 300 Gauss-Seidel iterations over the whole graph (fine for a beanie; a 6000-stitch scarf will need profiling).
 - **Construction method:** the relaxer assumes in the round; ticket 03 adds the flat layout.
+- **Go/no-go:** user gave a go on the relaxed beanie (2026-12-10); no fallback ADR needed.
