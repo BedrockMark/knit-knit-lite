@@ -59,6 +59,14 @@ static func flat(cast_on_count: int, chart_rows: Array[Array]) -> KnittingSessio
 	return KnittingSession.new(false, cast_on_count, chart_rows)
 
 
+## A session that knits `pattern` (which should pass Pattern.check()).
+static func from_pattern(pattern: Pattern) -> KnittingSession:
+	var rows: Array[Array] = []
+	for row: int in range(1, pattern.chart.size() + 1):
+		rows.append(pattern.right_side_working_order(row))
+	return KnittingSession.new(pattern.in_the_round, pattern.cast_on_count, rows)
+
+
 func _init(p_in_the_round: bool, cast_on_count: int, chart_rounds: Array[Array]) -> void:
 	assert(cast_on_count > 0, "cast-on count must be positive")
 	_in_the_round = p_in_the_round
