@@ -8,6 +8,19 @@ A cozy 3D knitting game in Godot 4.7 (typed GDScript). Vocabulary: `GLOSSARY.md`
 - Project-local MCP servers in `.mcp.json`: `godot` (launch/run/debug output; `docs/godot-mcp.md`) and `godot-ai` (live editor control, needs the editor open from Explorer/a normal shell; `docs/godot-ai.md`).
 - After a fresh clone: `npm install --prefix tools/godot-mcp --no-fund --no-audit`.
 
+## Code layout and tests
+
+- Game code in `src/` (knitting core: `src/knitting/`, pure logic, no scene nodes). Tests in `tests/`, mirroring `src/`.
+- Test runner: `tests/framework/run_tests.gd` (no dependencies). It discovers `tests/**/test_*.gd`, runs each `test_*` method of a `TestCase` subclass on a fresh instance, prints PASS/FAIL per test plus a total, fails a test on any engine/script error logged during it, and exits 1 on failure.
+- Run all tests (the `--import` step refreshes the global `class_name` cache, required whenever a `class_name` is added or renamed; `--script` mode does not rebuild it):
+  - `D:\godot\Godot_v4.7.2-stable_win64_console.exe --headless --path . --import`
+  - `D:\godot\Godot_v4.7.2-stable_win64_console.exe --headless --path . --script res://tests/framework/run_tests.gd`
+- Commit the `.gd.uid` files Godot generates next to new scripts.
+
+## Git
+
+- Commit permission: granted by user (2026-12-10) — commit and push without asking.
+
 ## Agent skills
 
 ### Issue tracker
