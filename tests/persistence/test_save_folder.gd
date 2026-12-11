@@ -212,6 +212,7 @@ func test_a_saved_product_reopens_with_its_pattern_yarns_deviations_and_recomput
 	var id: String = SaveFolder.new(_path).save_product(product)
 	var folder: SaveFolder = SaveFolder.new(_path)
 	assert_eq(_titles(folder.products()), PackedStringArray(["Scarf"]))
+	assert_eq(folder.products()[0].template, ProductTemplates.SCARF, "listed with its template")
 	var loaded: LoadResult = folder.load_product(id)
 	assert_eq(loaded.error, "")
 	var reopened: Product = loaded.value as Product
@@ -235,6 +236,30 @@ func test_a_product_whose_knitting_is_not_bound_off_is_rejected() -> void:
 	_edit_file("products", id, func(document: Dictionary) -> void:
 		document["actions"] = (document["actions"] as String).trim_suffix(" bind_off"))
 	assert_eq(SaveFolder.new(_path).load_product(id).error, "This product file is damaged: it is not bound off.")
+
+
+func test_a_product_bound_off_straight_from_the_cast_on_is_said_to_be_empty() -> void:
+	var project: Project = Project.from_pattern(_ribbing(4, 2))
+	Knitted.follow_chart(project.session)
+	var id: String = SaveFolder.new(_path).save_product(project.to_product())
+	_edit_file("products", id, func(document: Dictionary) -> void:
+		document["actions"] = " ".join(["cast_on", "cast_on", "cast_on", "cast_on",
+			"bind_off", "bind_off", "bind_off", "bind_off"]))
+	assert_eq(SaveFolder.new(_path).load_product(id).error, "This product is empty: it was bound off straight from the cast-on.")
+	# A Freestyle one has no chart rows at all.
+	_edit_file("products", id, func(document: Dictionary) -> void:
+		document["pattern"]["chart"] = []
+		document["pattern"]["row_colours"] = [])
+	assert_eq(SaveFolder.new(_path).load_product(id).error, "This product is empty: it was bound off straight from the cast-on.")
+
+
+func test_a_project_whose_pattern_has_no_rows_is_damaged_not_empty() -> void:
+	var id: String = SaveFolder.new(_path).save_project(Project.from_pattern(_ribbing(4, 2)))
+	_edit_file("projects", id, func(document: Dictionary) -> void:
+		document["pattern"]["chart"] = []
+		document["pattern"]["row_colours"] = [])
+	assert_eq(SaveFolder.new(_path).load_project(id).error,
+		"This project file is damaged: its pattern cannot be knitted (the chart has no rows).")
 
 
 func test_a_product_naming_an_unknown_action_in_a_deviation_is_rejected() -> void:

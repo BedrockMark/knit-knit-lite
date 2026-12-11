@@ -25,11 +25,14 @@ class Entry:
 	var id: String
 	## E.g. "Scarf" for a pattern, "Scarf, row 12" for a project; "" when `error` is set.
 	var title: String
+	## Its Product Template, e.g. &"scarf"; &"" when `error` is set.
+	var template: StringName
 	var error: String
 
-	func _init(p_id: String, p_title: String, p_error: String) -> void:
+	func _init(p_id: String, p_title: String, p_error: String, p_template: StringName) -> void:
 		id = p_id
 		title = p_title
+		template = p_template
 		error = p_error
 
 
@@ -107,7 +110,7 @@ func _entries(folder: String, kind: String) -> Array[Entry]:
 	var entries: Array[Entry] = []
 	for id: String in _ids(folder):
 		var listed: LoadResult = SaveFormat.title_from_json(_read(folder, id), kind)
-		entries.append(Entry.new(id, listed.title, listed.error))
+		entries.append(Entry.new(id, listed.title, listed.error, listed.template))
 	return entries
 
 
@@ -148,6 +151,8 @@ func _recover_partial_writes(folder: String) -> void:
 ## Ids saved in `folder`, oldest first.
 func _ids(folder: String) -> PackedStringArray:
 	var ids: PackedStringArray = PackedStringArray()
+	if not DirAccess.dir_exists_absolute(_root.path_join(folder)):
+		return ids
 	for file: String in DirAccess.get_files_at(_root.path_join(folder)):
 		if file.ends_with(EXTENSION):
 			ids.append(file.trim_suffix(EXTENSION))

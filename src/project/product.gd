@@ -28,3 +28,8 @@ func title() -> String:
 
 func stitch_graph() -> StitchGraph:
 	return _graph
+
+
+## Rest width (x) and height (y) of one stitch, in metres, from the (first row's) yarn.
+func stitch_size() -> Vector2:
+	return pattern.yarn_for_row(1).stitch_size()

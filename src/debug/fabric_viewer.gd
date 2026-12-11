@@ -72,9 +72,7 @@ func _show(fabric: StringName) -> void:
 		_session.apply(_next_action())
 	_relaxer = FabricRelaxer.relaxed(_session.stitch_graph(), _yarn.stitch_size())
 	_draw()
-	var bounds: AABB = AABB(_relaxer.frame(0).position, Vector3.ZERO)
-	for id: int in _relaxer.size():
-		bounds = bounds.expand(_relaxer.frame(id).position)
+	var bounds: AABB = _relaxer.bounds()
 	_camera.target = bounds.get_center()
 	_camera.distance = bounds.get_longest_axis_size() * 1.8
 	_camera.yaw_degrees = 30.0 if _fabric == &"beanie" else 0.0

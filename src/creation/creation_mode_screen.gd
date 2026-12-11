@@ -4,16 +4,22 @@ extends Control
 ## work in progress fills the screen and relaxes incrementally after every
 ## stitch; the chart (current stitch outlined), the next-action hint, row and
 ## stitch counters and the Stitch Palette sit around it. Flat work turns at the
-## end of each row. Backspace tinks. Binding off the last stitch makes a Product.
+## end of each row. Backspace tinks. Binding off the last stitch makes a Product
+## (or, bound off straight from the cast-on, an empty project that keeps nothing).
 ## A Freestyle project has no target chart and no next-action hint: the chart
 ## panel shows the stitches made so far, and any stitch is accepted.
 
-## An action was made or tinked (emitted before `product_made` on the last bind-off).
+## An action was made or tinked (emitted before `product_made` or `emptied` on the last bind-off).
 signal project_changed
 ## The project's last stitch was bound off.
 signal product_made(product: Product)
+## The project's last stitch was bound off straight from the cast-on: it is
+## empty and makes no Product.
+signal emptied
 ## The player asked to go back to the main menu.
 signal menu_requested
+## The player asked to see the Product just made in the Gallery.
+signal gallery_requested
 
 const TURN_SECONDS := 0.4
 const CAMERA_FOLLOW_RATE := 4.0
@@ -45,6 +51,7 @@ var _hint: Label
 var _save_problem: Label
 var _completion: PanelContainer
 var _completion_text: Label
+var _gallery_button: Button
 var _fps_label: Label
 var _showing_wrong_side: bool = false
 var _turn: Tween
@@ -63,6 +70,8 @@ func project() -> Project:
 func show_save_problem(message: String) -> void:
 	_save_problem.text = message
 	_save_problem.visible = not message.is_empty()
+	# A finished product that could not be saved is not in the Gallery to see.
+	_gallery_button.visible = _project.is_finished() and not _project.is_empty() and message.is_empty()
 
 
 func save_problem() -> String:
@@ -113,7 +122,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	project_changed.emit()
 	if _project.is_finished():
 		_show_completion()
-		product_made.emit(_project.to_product())
+		if _project.is_empty():
+			emptied.emit()
+		else:
+			product_made.emit(_project.to_product())
 
 
 func _process(delta: float) -> void:
@@ -196,11 +208,14 @@ func _show_completion() -> void:
 	var deviations: int = _project.session.deviations().size()
 	var kept: String = "no Deviations" if deviations == 0 else ("%d Deviation%s kept in the fabric" % [deviations, "" if deviations == 1 else "s"])
 	var stitches: int = _project.session.stitch_graph().size()
-	if _project.is_freestyle():
+	if _project.is_empty():
+		_completion_text.text = "Empty!\nYour %s was bound off straight from the cast-on, so there is nothing to keep." % _title.text.to_lower()
+	elif _project.is_freestyle():
 		_completion_text.text = "Finished!\nYour %s is bound off: %d stitches." % [_title.text.to_lower(), stitches]
 	else:
 		_completion_text.text = "Finished!\nYour %s is bound off: %d stitches, %s." % [
 			_title.text.to_lower(), stitches, kept]
+	_gallery_button.visible = not _project.is_empty()
 	_completion.visible = true
 
 
@@ -298,6 +313,10 @@ func _build_panels() -> void:
 	_completion_text = _label("", 20)
 	_completion_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	completion_box.add_child(_completion_text)
+	_gallery_button = Button.new()
+	_gallery_button.text = "See it in the Gallery"
+	_gallery_button.pressed.connect(func() -> void: gallery_requested.emit())
+	completion_box.add_child(_gallery_button)
 	var done: Button = Button.new()
 	done.text = "Back to the menu"
 	done.pressed.connect(func() -> void: menu_requested.emit())

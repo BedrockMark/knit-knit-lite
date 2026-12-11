@@ -283,9 +283,7 @@ func _show_preview(job: PreviewJob) -> void:
 	_preview_stage.add_child(renderer)
 	var stitch_size: Vector2 = pattern.yarn_for_row(1).stitch_size()
 	renderer.show_fabric(job.graph, relaxer, stitch_size, pattern.round_colours())
-	var bounds: AABB = AABB(relaxer.frame(0).position, Vector3.ZERO)
-	for id: int in relaxer.size():
-		bounds = bounds.expand(relaxer.frame(id).position)
+	var bounds: AABB = relaxer.bounds()
 	var camera: OrbitCamera = OrbitCamera.new()
 	camera.target = bounds.get_center()
 	camera.distance = bounds.get_longest_axis_size() * 1.6

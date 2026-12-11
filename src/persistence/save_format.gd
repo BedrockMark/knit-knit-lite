@@ -94,9 +94,14 @@ static func product_from_json(text: String) -> LoadResult:
 	var deviations: Array[Deviation] = []
 	for deviation: Variant in reader.list(document, "deviations"):
 		deviations.append(_read_deviation(reader, deviation if deviation is Dictionary else {}))
+	if reader.is_ok() and _has_empty_chart(document):
+		# A Freestyle Product's pattern, bound off straight from the cast-on.
+		reader.empty()
 	var knitted: Project = _read_project(reader, document)
 	if knitted != null and not knitted.is_finished():
 		reader.fail("it is not bound off")
+	elif knitted != null and knitted.is_empty():
+		reader.empty()
 	if not reader.is_ok():
 		return reader.result(null, document)
 	var session: KnittingSession = knitted.session
@@ -104,13 +109,20 @@ static func product_from_json(text: String) -> LoadResult:
 		document)
 
 
-## Only the title of a `kind` document, for listing it: a LoadResult with no value,
-## or the reason it cannot be opened (a damaged body is only found on loading).
+## Only the title and Product Template of a `kind` document, for listing it: a
+## LoadResult with no value, or the reason it cannot be opened (a damaged body is
+## only found on loading).
 static func title_from_json(text: String, kind: String) -> LoadResult:
 	var reader: Reader = Reader.new(kind)
 	var document: Dictionary = reader.document(reader.parse(text))
 	reader.text(document, "title")
 	return reader.result(null, document)
+
+
+## Whether the pattern in `document` has a chart with no rows.
+static func _has_empty_chart(document: Dictionary) -> bool:
+	var pattern: Variant = document.get("pattern")
+	return pattern is Dictionary and (pattern as Dictionary).get("chart") is Array and (pattern["chart"] as Array).is_empty()
 
 
 static func _header(kind: String, title: String) -> Dictionary:
@@ -297,6 +309,10 @@ class Reader:
 	func fail(detail: String) -> void:
 		_reject("This %s file is damaged: %s." % [_kind, detail])
 
+	## Gives up on the file as holding nothing: it was bound off with no knitting in it.
+	func empty() -> void:
+		_reject("This %s is empty: it was bound off straight from the cast-on." % _kind)
+
 	## The JSON value in `text`, or null.
 	func parse(text: String) -> Variant:
 		var json: JSON = JSON.new()
@@ -337,12 +353,21 @@ class Reader:
 			return {}
 		return data
 
-	## The finished LoadResult: `value` with `document`'s title, or the reason.
+	## The finished LoadResult: `value` with `document`'s title and Product
+	## Template, or the reason.
 	func result(value: RefCounted, document: Dictionary) -> LoadResult:
 		if not is_ok():
 			return LoadResult.new(null, "", _error)
 		var title: Variant = document.get("title")
-		return LoadResult.new(value, title if title is String else "", "")
+		return LoadResult.new(value, title if title is String else "", "", _template(document))
+
+	## The template of a pattern document, or of the pattern or Freestyle setup in
+	## a project or product document; &"" if there is none.
+	static func _template(document: Dictionary) -> StringName:
+		for part: Variant in [document, document.get("pattern"), document.get("freestyle")]:
+			if part is Dictionary and (part as Dictionary).get("template") is String:
+				return StringName(part["template"])
+		return &""
 
 	func text(document: Dictionary, key: String) -> String:
 		var value: Variant = _field(document, key)

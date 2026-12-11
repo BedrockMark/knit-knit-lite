@@ -154,10 +154,9 @@ func test_binding_off_a_freestyle_project_makes_a_product_patterned_on_what_was_
 	var products: Array[Product] = []
 	_screen.product_made.connect(func(product: Product) -> void: products.append(product))
 	_press(KEY_C, ROW_WIDTH)
-	_press(KEY_B)
-	assert_eq(project.session.phase(), KnittingSession.Phase.KNITTING, "a row first")
 	_press(KEY_P, ROW_WIDTH)
 	_press(KEY_B, ROW_WIDTH)
+	assert_eq(project.session.phase(), KnittingSession.Phase.FINISHED)
 	assert_eq(products.size(), 1)
 	assert_eq(products[0].title(), "Freestyle dishcloth")
 	assert_eq(products[0].pattern.chart, [Knitted.repeat([StitchTypes.PURL], ROW_WIDTH)] as Array[Array])

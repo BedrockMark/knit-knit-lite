@@ -71,9 +71,15 @@ func is_finished() -> bool:
 	return session.phase() == KnittingSession.Phase.FINISHED
 
 
+## Bound off straight from the cast-on: nothing was knitted, so there is no
+## Product to keep.
+func is_empty() -> bool:
+	return is_finished() and session.current_round() == 1
+
+
 ## The Product this project became once its last stitch was bound off. A
 ## Freestyle Product's Pattern is the chart of the stitches it was knitted with.
 func to_product() -> Product:
-	assert(is_finished(), "only a bound-off project is a product")
+	assert(is_finished() and not is_empty(), "only a bound-off project with knitting in it is a product")
 	var followed: Pattern = freestyle.pattern_knitted(session) if is_freestyle() else pattern
 	return Product.new(followed, session.action_log(), followed.yarns(), session.deviations(), session.stitch_graph())

@@ -51,3 +51,27 @@ func test_a_bound_off_freestyle_project_is_a_product_patterned_on_what_was_knitt
 	assert_eq(again.phase(), KnittingSession.Phase.FINISHED)
 	assert_eq(again.deviations().size(), 0)
 	assert_true(again.stitch_graph().equals(product.stitch_graph()), "same Stitch Graph")
+
+
+func test_a_project_bound_off_straight_from_the_cast_on_is_empty() -> void:
+	var setup: FreestyleSetup = FreestyleSetup.new(ProductTemplates.SCARF, 3, Yarn.new(BLUE, Yarn.Weight.WORSTED))
+	var freestyle: Project = Project.from_freestyle(setup)
+	freestyle.session.apply_all([CAST_ON, CAST_ON, CAST_ON, BIND_OFF, BIND_OFF] as Array[StringName])
+	assert_false(freestyle.is_empty(), "still binding off")
+	freestyle.session.apply(BIND_OFF)
+	assert_true(freestyle.is_finished())
+	assert_true(freestyle.is_empty(), "nothing knitted after the cast-on")
+	var following: Project = Project.from_pattern(ProductTemplates.create(ProductTemplates.DISHCLOTH))
+	for i: int in 30:
+		following.session.apply(CAST_ON)
+	for i: int in 30:
+		following.session.apply(BIND_OFF)
+	assert_true(following.is_empty(), "a project following a pattern too")
+
+
+func test_a_project_with_one_row_knitted_is_not_empty() -> void:
+	var setup: FreestyleSetup = FreestyleSetup.new(ProductTemplates.SCARF, 2, Yarn.new(BLUE, Yarn.Weight.WORSTED))
+	var project: Project = Project.from_freestyle(setup)
+	project.session.apply_all([CAST_ON, CAST_ON, K, K, BIND_OFF, BIND_OFF] as Array[StringName])
+	assert_true(project.is_finished())
+	assert_false(project.is_empty())

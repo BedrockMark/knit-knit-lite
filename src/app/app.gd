@@ -5,17 +5,22 @@ extends Node
 ## project following a pattern, or a Freestyle one started from the menu). Projects
 ## in progress autosave to the save folder after every action and tink, and the
 ## menu lists them to resume; binding off saves the Product and removes the
-## Project. Screens of projects opened this run are kept (not freed) so their
-## relaxed work in progress survives going back to the menu.
+## Project; the Gallery shows the products. Screens of projects opened this run
+## are kept (not freed) so their relaxed work in progress survives going back to
+## the menu.
 
 ## The save folder used when none is set and no `--save-dir=<path>` user argument is given.
 const DEFAULT_SAVE_DIR := "user://saves"
+## Where screenshots go when none is set and no `--screenshot-dir=<path>` user argument is given.
+const DEFAULT_SCREENSHOT_DIR := "user://screenshots"
 const UNSAVED_PROJECT := "Not saved! Your last stitches will be lost if you quit."
 const UNSAVED_PRODUCT := "The finished product could not be saved; it is kept as a project to try again."
 
 ## Where Patterns, Projects and Products are saved; set before adding the App to
 ## the tree to use another folder.
 var saves: SaveFolder
+## Where Gallery screenshots are saved; set before adding the App to the tree to use another folder.
+var screenshot_folder: String = ""
 
 ## Screens of projects opened this run, by project id.
 var _screens: Dictionary[String, CreationModeScreen] = {}
@@ -26,7 +31,9 @@ var _message: String = ""
 
 func _ready() -> void:
 	if saves == null:
-		saves = SaveFolder.new(_save_dir())
+		saves = SaveFolder.new(_user_argument("--save-dir=", DEFAULT_SAVE_DIR))
+	if screenshot_folder.is_empty():
+		screenshot_folder = _user_argument("--screenshot-dir=", DEFAULT_SCREENSHOT_DIR)
 	_show_menu()
 
 
@@ -51,6 +58,7 @@ func _show_menu() -> void:
 	menu.new_pattern_requested.connect(func(template: StringName) -> void:
 		_design(ProductTemplates.create(template), ""))
 	menu.pattern_requested.connect(_open_pattern)
+	menu.gallery_requested.connect(_show_gallery)
 	_show(menu)
 
 
@@ -99,6 +107,12 @@ func _continue_project(id: String) -> void:
 		_show_menu()
 		return
 	var project: Project = loaded.value as Project
+	if project.is_empty():
+		# Bound off straight from the cast-on, but not cleared at the time.
+		saves.delete_project(id)
+		_message = "Your %s is empty: it was bound off straight from the cast-on." % project.title().to_lower()
+		_show_menu()
+		return
 	if project.is_finished():
 		# Bound off, but its Product could not be saved at the time.
 		_message = (("Your %s is finished and now kept with your products." % project.title().to_lower())
@@ -120,6 +134,10 @@ func _open_project(id: String, project: Project) -> void:
 			_screens.erase(id)
 		else:
 			screen.show_save_problem(UNSAVED_PRODUCT))
+	screen.emptied.connect(func() -> void:
+		saves.delete_project(id)
+		_screens.erase(id))
+	screen.gallery_requested.connect(_show_gallery)
 	screen.menu_requested.connect(_show_menu)
 	_screens[id] = screen
 	_show(screen)
@@ -136,6 +154,13 @@ func _save_product(id: String, project: Project) -> bool:
 	return true
 
 
+func _show_gallery() -> void:
+	var gallery: GalleryScreen = GalleryScreen.new()
+	gallery.open(saves, screenshot_folder)
+	gallery.menu_requested.connect(_show_menu)
+	_show(gallery)
+
+
 ## Replaces the current screen; screens of projects in progress are kept, not freed.
 func _show(screen: Control) -> void:
 	if _current != null:
@@ -146,8 +171,9 @@ func _show(screen: Control) -> void:
 	add_child(screen)
 
 
-static func _save_dir() -> String:
+## The value of the user argument starting with `prefix` (e.g. "--save-dir="), or `default`.
+static func _user_argument(prefix: String, default: String) -> String:
 	for argument: String in OS.get_cmdline_user_args():
-		if argument.begins_with("--save-dir="):
-			return argument.trim_prefix("--save-dir=")
-	return DEFAULT_SAVE_DIR
+		if argument.begins_with(prefix):
+			return argument.trim_prefix(prefix)
+	return default

@@ -3,13 +3,15 @@ extends Control
 ## The main menu, in two columns. Knit: start a Creation Mode project from a
 ## Product Template's pattern, start a Freestyle project (no pattern), or go
 ## back to a project in progress. Design: start a new pattern from a Product
-## Template in Design Mode, or reopen a saved one.
+## Template in Design Mode, or reopen a saved one. Below them, the Gallery of
+## finished products.
 
 signal new_project_requested(template: StringName)
 signal freestyle_requested(setup: FreestyleSetup)
 signal continue_requested(project_id: String)
 signal new_pattern_requested(template: StringName)
 signal pattern_requested(pattern_id: String)
+signal gallery_requested
 
 const BACKGROUND := Color(0.95, 0.92, 0.86)
 const TEXT_COLOUR := Color(0.22, 0.17, 0.14)
@@ -63,8 +65,16 @@ func _ready() -> void:
 	page.add_child(columns)
 	columns.add_child(_knit_column())
 	columns.add_child(_design_column())
-	if products_made > 0:
-		page.add_child(_label("Products finished: %d" % products_made, 16))
+	var gallery: Button = _button(_gallery_text(), func() -> void: gallery_requested.emit())
+	gallery.add_theme_font_size_override("font_size", 20)
+	page.add_child(gallery)
+
+
+## E.g. "Gallery: 3 products".
+func _gallery_text() -> String:
+	if products_made == 0:
+		return "Gallery: nothing yet"
+	return "Gallery: %d product%s" % [products_made, "" if products_made == 1 else "s"]
 
 
 func _knit_column() -> VBoxContainer:

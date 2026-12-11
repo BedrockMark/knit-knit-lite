@@ -45,14 +45,20 @@ func test_actions_the_needles_cannot_take_are_still_rejected() -> void:
 	assert_eq(session.action_log().size(), 5, "rejected actions change nothing")
 
 
-func test_binding_off_starts_at_a_row_start_once_a_row_is_knitted() -> void:
+func test_binding_off_starts_at_a_row_start() -> void:
 	var session: KnittingSession = KnittingSession.freestyle(false, 3)
 	session.apply_all(_cast_on(3))
-	assert_eq(session.apply(BIND_OFF), KnittingSession.Result.REJECTED, "straight off the cast-on")
 	session.apply_all([K, K, K] as Array[StringName])
 	assert_eq(session.apply_all([BIND_OFF, BIND_OFF, BIND_OFF] as Array[StringName]), -1)
 	assert_eq(session.phase(), KnittingSession.Phase.FINISHED)
 	assert_eq(session.deviations().size(), 0)
+
+
+func test_binding_off_straight_from_the_cast_on_is_possible() -> void:
+	var session: KnittingSession = KnittingSession.freestyle(false, 3)
+	session.apply_all(_cast_on(3))
+	assert_eq(session.apply_all([BIND_OFF, BIND_OFF, BIND_OFF] as Array[StringName]), -1)
+	assert_eq(session.phase(), KnittingSession.Phase.FINISHED)
 
 
 func test_tink_and_replay_work_as_for_a_pattern() -> void:

@@ -24,10 +24,10 @@ var _beads: MultiMeshInstance3D
 ## Draws stitches `from_id` and up (everything with the default), keeping the
 ## instances of lower ids as drawn before. `round_colours[r]` tints round r;
 ## rounds past its end take its last colour.
-func show_fabric(graph: StitchGraph, relaxer: FabricRelaxer, stitch_size: Vector2,
+func show_fabric(graph: StitchGraph, frames: StitchFrames, stitch_size: Vector2,
 		round_colours: PackedColorArray, from_id: int = 0) -> void:
 	assert(not round_colours.is_empty(), "need at least one colour")
-	var count: int = mini(graph.size(), relaxer.size())
+	var count: int = mini(graph.size(), frames.size())
 	var first_new: Dictionary[StringName, int] = {}
 	for type: StringName in _batch_ids:
 		var ids: PackedInt32Array = _batch_ids[type]
@@ -51,13 +51,15 @@ func show_fabric(graph: StitchGraph, relaxer: FabricRelaxer, stitch_size: Vector
 			first = 0
 		for i: int in range(first, ids.size()):
 			var stitch: Stitch = graph.get_stitch(ids[i])
-			multimesh.set_instance_transform(i, _placement(relaxer.frame(ids[i]), stitch_size))
+			multimesh.set_instance_transform(i, _placement(frames.frame(ids[i]), stitch_size))
 			multimesh.set_instance_color(i, round_colours[mini(stitch.round_index, round_colours.size() - 1)])
 		multimesh.visible_instance_count = ids.size()
 
 
-## Puts a bead on each of `ids` (the stitches Deviations made), replacing earlier beads.
-func show_deviation_beads(ids: PackedInt32Array, relaxer: FabricRelaxer, stitch_size: Vector2) -> void:
+## Puts a bead on each of `ids` (the stitches Deviations made), replacing earlier
+## beads; `bead_scale` makes them bigger, e.g. to show from further away.
+func show_deviation_beads(ids: PackedInt32Array, frames: StitchFrames, stitch_size: Vector2,
+		bead_scale: float = 1.0) -> void:
 	if _beads == null:
 		var bead: SphereMesh = SphereMesh.new()
 		bead.radius = 0.5
@@ -77,13 +79,13 @@ func show_deviation_beads(ids: PackedInt32Array, relaxer: FabricRelaxer, stitch_
 		add_child(_beads)
 	var shown: PackedInt32Array = PackedInt32Array()
 	for id: int in ids:
-		if id < relaxer.size():
+		if id < frames.size():
 			shown.append(id)
 	_beads.multimesh.instance_count = shown.size()
 	for i: int in shown.size():
-		var frame: StitchFrame = relaxer.frame(shown[i])
+		var frame: StitchFrame = frames.frame(shown[i])
 		_beads.multimesh.set_instance_transform(i,
-			Transform3D(Basis.from_scale(Vector3.ONE * stitch_size.x * BEAD_SIZE), frame.position))
+			Transform3D(Basis.from_scale(Vector3.ONE * stitch_size.x * BEAD_SIZE * bead_scale), frame.position))
 
 
 func _placement(frame: StitchFrame, stitch_size: Vector2) -> Transform3D:

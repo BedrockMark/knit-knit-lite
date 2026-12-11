@@ -1,5 +1,5 @@
 class_name FabricRelaxer
-extends RefCounted
+extends StitchFrames
 ## The Fabric Relaxer (ADR 0001): turns a Stitch Graph into a 3D frame per
 ## stitch. Springs join needle neighbours in the same round (rest width) and
 ## each stitch to the stitch(es) it was pulled through (rest height), with weak
@@ -27,7 +27,6 @@ const SHEAR_STIFFNESS := 0.3
 ## Rest width (along the round) and height (between rounds) of one stitch.
 var _size: Vector2
 var _positions: PackedVector3Array = PackedVector3Array()
-var _frames: Array[StitchFrame] = []
 var _cast_on_closed: bool = false
 var _first_changed: int = 0
 
@@ -70,15 +69,6 @@ func relax_incrementally(graph: StitchGraph) -> void:
 	var first_movable: int = _first_unsettled_id(graph)
 	_iterate(graph, INCREMENTAL_ITERATIONS, first_movable)
 	_update_frames(graph, mini(first_moved, first_movable))
-
-
-## Number of stitches with a frame.
-func size() -> int:
-	return _frames.size()
-
-
-func frame(id: int) -> StitchFrame:
-	return _frames[id]
 
 
 ## The lowest stitch id whose frame the last relaxation changed (or added);

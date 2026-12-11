@@ -252,11 +252,7 @@ func can_make(action: StringName) -> bool:
 	if action == CAST_ON:
 		return _phase == Phase.CASTING_ON
 	if action == BIND_OFF:
-		# Binding off starts at the beginning of a round and then continues to the
-		# end. Freestyle work binds off only once a round is knitted, so every
-		# Product has at least one row of stitches.
-		if _freestyle and _round < 2:
-			return false
+		# Binding off starts at the beginning of a round and then continues to the end.
 		return (_phase == Phase.BINDING_OFF
 			or (_phase == Phase.KNITTING and (_right_needle.is_empty() or _left_needle.is_empty())))
 	if not StitchTypes.has(action) or _phase != Phase.KNITTING:

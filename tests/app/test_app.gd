@@ -56,7 +56,7 @@ func test_binding_off_the_last_stitch_saves_the_product_and_removes_the_project(
 	assert_eq(product.action_log, knitted)
 	_click_menu()
 	assert_false("Dishcloth, binding off" in _button_texts())
-	assert_true(_texts().has("Products finished: 1"))
+	assert_true("Gallery: 1 product" in _button_texts())
 
 
 func test_a_project_that_cannot_be_read_is_listed_with_the_reason_and_cannot_be_opened() -> void:
@@ -90,7 +90,7 @@ func test_a_bound_off_project_left_behind_becomes_a_product_when_opened() -> voi
 	_click("Dishcloth, bound off")
 	assert_eq(_app.find_children("*", "CreationModeScreen", true, false).size(), 0, "nothing left to knit")
 	assert_true(_texts().has("Your dishcloth is finished and now kept with your products."), "says so")
-	assert_true(_texts().has("Products finished: 1"))
+	assert_true("Gallery: 1 product" in _button_texts())
 	assert_eq(SaveFolder.new(_path).projects().size(), 0)
 
 
@@ -149,6 +149,109 @@ func test_a_freestyle_project_resumes_after_a_restart_and_binds_off_into_a_produ
 	var product: Product = folder.load_product(folder.products()[0].id).value as Product
 	assert_eq(product.pattern.chart.size(), 2)
 	assert_true(product.deviations.is_empty())
+
+
+func test_a_project_bound_off_straight_from_the_cast_on_is_empty_and_not_kept() -> void:
+	var setup: FreestyleSetup = FreestyleSetup.new(ProductTemplates.SCARF, 3, Yarn.new(YarnChoices.COLOURS[2], Yarn.Weight.WORSTED))
+	SaveFolder.new(_path).save_project(Project.from_freestyle(setup))
+	_start_app()
+	_click("Freestyle scarf, casting on")
+	_press(KEY_C, 3)
+	_press(KEY_B, 3)
+	assert_true(_texts().has("Empty!\nYour freestyle scarf was bound off straight from the cast-on, so there is nothing to keep."), "says so")
+	var folder: SaveFolder = SaveFolder.new(_path)
+	assert_eq(folder.projects().size(), 0, "the project is gone")
+	assert_eq(folder.products().size(), 0, "no product")
+	_click("Back to the menu")
+	assert_false("Freestyle scarf, bound off" in _button_texts())
+
+
+func test_an_empty_project_left_behind_says_so_and_is_cleared_when_opened() -> void:
+	var setup: FreestyleSetup = FreestyleSetup.new(ProductTemplates.SCARF, 2, Yarn.new(YarnChoices.COLOURS[2], Yarn.Weight.WORSTED))
+	var project: Project = Project.from_freestyle(setup)
+	project.session.apply_all([KnittingSession.CAST_ON, KnittingSession.CAST_ON, KnittingSession.BIND_OFF,
+		KnittingSession.BIND_OFF] as Array[StringName])
+	SaveFolder.new(_path).save_project(project)
+	_start_app()
+	_click("Freestyle scarf, bound off")
+	assert_eq(_app.find_children("*", "CreationModeScreen", true, false).size(), 0, "nothing to knit")
+	assert_true(_texts().has("Your freestyle scarf is empty: it was bound off straight from the cast-on."), "says so")
+	var folder: SaveFolder = SaveFolder.new(_path)
+	assert_eq(folder.projects().size(), 0, "cleared")
+	assert_eq(folder.products().size(), 0, "no product")
+
+
+func test_the_gallery_opens_from_the_menu_and_goes_back() -> void:
+	var folder: SaveFolder = SaveFolder.new(_path)
+	folder.save_product(_small_product("Mitts"))
+	folder.save_product(_small_product("Bobble"))
+	_start_app()
+	_click("Gallery: 2 products")
+	var gallery: GalleryScreen = _gallery()
+	assert_true(gallery != null, "the Gallery is showing")
+	if gallery == null:
+		return
+	gallery.finish_loading()
+	assert_true(_texts().has("Bobble"), "the newest product is shown")
+	_click("Menu")
+	assert_eq(_app.find_children("*", "MainMenu", true, false).size(), 1, "back on the menu")
+
+
+func test_the_gallery_is_on_the_menu_before_anything_is_finished() -> void:
+	_start_app()
+	_click("Gallery: nothing yet")
+	assert_true(_gallery() != null, "the Gallery is showing")
+	assert_true(_texts().has(GalleryScreen.NOTHING_YET))
+
+
+func test_a_product_just_made_is_shown_in_the_gallery() -> void:
+	SaveFolder.new(_path).save_product(_small_product("Mitts"))
+	var setup: FreestyleSetup = FreestyleSetup.new(ProductTemplates.SCARF, 3, Yarn.new(YarnChoices.COLOURS[2], Yarn.Weight.WORSTED))
+	SaveFolder.new(_path).save_project(Project.from_freestyle(setup))
+	_start_app()
+	_click("Freestyle scarf, casting on")
+	_press(KEY_C, 3)
+	_press(KEY_K, 3)
+	_press(KEY_B, 3)
+	_click("See it in the Gallery")
+	var gallery: GalleryScreen = _gallery()
+	assert_true(gallery != null, "the Gallery is showing")
+	if gallery == null:
+		return
+	gallery.finish_loading()
+	assert_true(_texts().has("Freestyle scarf"), "the new product")
+
+
+func test_a_product_that_could_not_be_saved_is_not_offered_in_the_gallery() -> void:
+	var setup: FreestyleSetup = FreestyleSetup.new(ProductTemplates.SCARF, 3, Yarn.new(YarnChoices.COLOURS[2], Yarn.Weight.WORSTED))
+	SaveFolder.new(_path).save_project(Project.from_freestyle(setup))
+	_start_app()
+	_click("Freestyle scarf, casting on")
+	var products: String = _path.path_join("products")
+	TempFolder.remove(products)
+	TempFolder.write_file(products, "a file where the folder should be")
+	_press(KEY_C, 3)
+	_press(KEY_K, 3)
+	_press(KEY_B, 3)
+	assert_eq(_screen().save_problem(), App.UNSAVED_PRODUCT)
+	var gallery_button: Button = _button_containing("See it in the Gallery", true)
+	assert_true(gallery_button != null and not gallery_button.visible, "not offered")
+	DirAccess.remove_absolute(products)
+
+
+func _gallery() -> GalleryScreen:
+	var found: Array[Node] = _app.find_children("*", "GalleryScreen", true, false)
+	return found[0] as GalleryScreen if found.size() == 1 else null
+
+
+## A finished 4-stitch, 2-row dishcloth from a pattern named `name`.
+func _small_product(name: String) -> Product:
+	var chart: Array[Array] = [Knitted.repeat([StitchTypes.KNIT], 4), Knitted.repeat([StitchTypes.PURL], 4)]
+	var pattern: Pattern = Pattern.new(ProductTemplates.DISHCLOTH, false, 4, chart, Yarn.Weight.WORSTED)
+	pattern.name = name
+	var project: Project = Project.from_pattern(pattern)
+	Knitted.follow_chart(project.session)
+	return project.to_product()
 
 
 func _project_file(id: String) -> String:
