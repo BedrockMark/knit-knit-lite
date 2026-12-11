@@ -6,6 +6,7 @@ extends SceneTree
 ##
 ## Run (see CLAUDE.md): first `--headless --path . --import` to refresh the class_name
 ## cache, then `--headless --path . --script res://tests/framework/run_tests.gd`.
+## Append `-- <text>` to run only the test files whose path contains <text>.
 
 const TESTS_ROOT := "res://tests"
 const SKIP_DIRS: Array[String] = ["res://tests/framework"]
@@ -44,8 +45,10 @@ func _initialize() -> void:
 	OS.add_logger(_collector)
 	var files: PackedStringArray = _find_test_files(TESTS_ROOT)
 	files.sort()
+	var only: String = OS.get_cmdline_user_args()[0] if not OS.get_cmdline_user_args().is_empty() else ""
 	for path: String in files:
-		_run_file(path)
+		if only.is_empty() or only in path:
+			_run_file(path)
 	OS.remove_logger(_collector)
 	print("\n%d passed, %d failed (%d tests)" % [_passed, _failed, _passed + _failed])
 	quit(1 if _failed > 0 or _passed == 0 else 0)
