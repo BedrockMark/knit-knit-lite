@@ -25,7 +25,9 @@ func test_the_menu_lists_every_project_in_progress_and_opens_the_chosen_one() ->
 	folder.save_project(_knitted(ProductTemplates.DISHCLOTH, 30 + 30 + 5))
 	var scarf_id: String = folder.save_project(_knitted(ProductTemplates.SCARF, 30 + 30 + 30 + 2))
 	_start_app()
-	assert_eq(_button_texts().slice(-2), PackedStringArray(["Dishcloth, row 2", "Scarf, row 3"]))
+	var texts: PackedStringArray = _button_texts()
+	var dishcloth: int = texts.find("Dishcloth, row 2")
+	assert_true(dishcloth >= 0 and texts.find("Scarf, row 3") == dishcloth + 1, "listed oldest first: %s" % texts)
 	_click("Scarf, row 3")
 	var session: KnittingSession = _screen().project().session
 	assert_eq(session.current_round(), 3)

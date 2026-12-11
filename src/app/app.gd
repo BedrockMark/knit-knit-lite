@@ -1,6 +1,7 @@
 class_name App
 extends Node
-## The game's root: switches between the main menu and Creation Mode. Projects
+## The game's root: switches between the main menu, Design Mode (saving and
+## reopening Patterns; "Knit this" starts a project) and Creation Mode. Projects
 ## in progress autosave to the save folder after every action and tink, and the
 ## menu lists them to resume; binding off saves the Product and removes the
 ## Project. Screens of projects opened this run are kept (not freed) so their
@@ -38,16 +39,42 @@ func _notification(what: int) -> void:
 func _show_menu() -> void:
 	var menu: MainMenu = MainMenu.new()
 	menu.projects_in_progress = saves.projects()
+	menu.patterns = saves.patterns()
 	menu.products_made = saves.products().size()
 	menu.message = _message
 	_message = ""
-	menu.new_project_requested.connect(_start_project)
+	menu.new_project_requested.connect(func(template: StringName) -> void:
+		_start_project(ProductTemplates.create(template)))
 	menu.continue_requested.connect(_continue_project)
+	menu.new_pattern_requested.connect(func(template: StringName) -> void:
+		_design(ProductTemplates.create(template), ""))
+	menu.pattern_requested.connect(_open_pattern)
 	_show(menu)
 
 
-func _start_project(template: StringName) -> void:
-	var project: Project = Project.from_pattern(ProductTemplates.create(template))
+func _open_pattern(id: String) -> void:
+	var loaded: LoadResult = saves.load_pattern(id)
+	if not loaded.is_ok():
+		_message = loaded.error
+		_show_menu()
+		return
+	_design(loaded.value as Pattern, id)
+
+
+## Opens Design Mode on `pattern`, saved as `id` ("" when not saved yet).
+func _design(pattern: Pattern, id: String) -> void:
+	var screen: DesignModeScreen = DesignModeScreen.new()
+	screen.open(pattern, id)
+	screen.save_requested.connect(func() -> void:
+		screen.show_saved(saves.save_pattern(screen.pattern(), screen.pattern_id())))
+	screen.knit_requested.connect(_start_project)
+	screen.menu_requested.connect(_show_menu)
+	_show(screen)
+
+
+## Starts a Creation Mode project knitting `pattern` (which should pass Pattern.check()).
+func _start_project(pattern: Pattern) -> void:
+	var project: Project = Project.from_pattern(pattern)
 	var id: String = saves.save_project(project)
 	if id.is_empty():
 		_message = "The new project could not be saved, so it was not started."

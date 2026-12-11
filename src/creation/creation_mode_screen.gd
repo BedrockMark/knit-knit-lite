@@ -19,7 +19,6 @@ const PANEL_COLOUR := Color(0.99, 0.96, 0.9, 0.92)
 const TEXT_COLOUR := Color(0.22, 0.17, 0.14)
 const HINT_COLOUR := Color(0.1, 0.45, 0.85)
 const PROBLEM_COLOUR := Color(0.7, 0.2, 0.15)
-const BACKGROUND := Color(0.95, 0.92, 0.86)
 
 var _project: Project
 var _stitch_size: Vector2
@@ -70,10 +69,8 @@ func _ready() -> void:
 	KnittingInput.ensure_actions()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var yarn: Yarn = _project.pattern.yarn_for_row(1)
-	_stitch_size = yarn.stitch_size()
-	_round_colours = PackedColorArray([yarn.colour])
-	_round_colours.append_array(PackedColorArray(_project.pattern.row_colours))
+	_stitch_size = _project.pattern.yarn_for_row(1).stitch_size()
+	_round_colours = _project.pattern.round_colours()
 	_row_stitch_counts = _project.pattern.row_stitch_counts()
 	_relaxer = FabricRelaxer.new(_stitch_size)
 	_build_stage()
@@ -214,23 +211,7 @@ func _build_stage() -> void:
 	_camera.near = 0.005
 	_camera_goal = _pivot.position
 	stage.add_child(_camera)
-	var light: DirectionalLight3D = DirectionalLight3D.new()
-	light.rotation_degrees = Vector3(-45.0, 25.0, 0.0)
-	light.light_energy = 1.1
-	stage.add_child(light)
-	var fill: DirectionalLight3D = DirectionalLight3D.new()
-	fill.rotation_degrees = Vector3(-30.0, 200.0, 0.0)
-	fill.light_energy = 0.5
-	stage.add_child(fill)
-	var environment: Environment = Environment.new()
-	environment.background_mode = Environment.BG_COLOR
-	environment.background_color = BACKGROUND
-	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color(0.9, 0.85, 0.8)
-	environment.ambient_light_energy = 0.4
-	var world: WorldEnvironment = WorldEnvironment.new()
-	world.environment = environment
-	stage.add_child(world)
+	StageLighting.add_to(stage)
 
 
 func _build_panels() -> void:

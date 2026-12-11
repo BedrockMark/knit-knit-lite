@@ -11,9 +11,7 @@ extends Control
 
 const CELL := 18.0
 const NUMBER_MARGIN := 30.0
-const NO_STITCH_COLOUR := Color(0.62, 0.6, 0.58)
-const LINE_COLOUR := Color(0.45, 0.38, 0.33, 0.6)
-const INK := Color(0.22, 0.17, 0.14)
+const INK := ChartSymbols.INK
 const CURRENT_COLOUR := Color(0.1, 0.45, 0.85)
 const DEVIATION_COLOUR := Color(0.85, 0.15, 0.1)
 const WORKED_SHADE := Color(0.25, 0.18, 0.1, 0.22)
@@ -98,12 +96,7 @@ func _draw_cells() -> void:
 		var cells: Array = _pattern.chart[row - 1]
 		var tint: Color = _pattern.row_colours[row - 1].lerp(Color.WHITE, 0.78)
 		for column: int in range(_window.y, mini(_window.y + _window.w, cells.size())):
-			var rect: Rect2 = _cell_rect(column, row)
-			var cell: StringName = cells[column]
-			_cells.draw_rect(rect, NO_STITCH_COLOUR if cell == Pattern.NO_STITCH else tint)
-			if cell != Pattern.NO_STITCH:
-				_draw_symbol(cell, rect, font)
-			_cells.draw_rect(rect, LINE_COLOUR, false, 1.0)
+			ChartSymbols.draw_cell(_cells, cells[column], _cell_rect(column, row), tint, font)
 		var y: float = _cell_rect(0, row).position.y
 		var number_x: float = _left - NUMBER_MARGIN + 2.0 if _is_wrong_side_row(row) else _left + _window.w * CELL + 4.0
 		_cells.draw_string(font, Vector2(number_x, y + CELL * 0.75), str(row), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, INK)
@@ -143,32 +136,6 @@ func _draw_marks() -> void:
 		var rect: Rect2 = _cell_rect(current_column, current_row)
 		if visible.encloses(rect):
 			_marks.draw_rect(rect.grow(1.0), CURRENT_COLOUR, false, 3.0)
-
-
-## Standard chart symbols (as seen from the right side); other stitch types
-## show their abbreviation.
-func _draw_symbol(cell: StringName, rect: Rect2, font: Font) -> void:
-	var inset: Rect2 = rect.grow(-4.0)
-	var dot: bool = false
-	match cell:
-		StitchTypes.KNIT:
-			pass
-		StitchTypes.PURL:
-			dot = true
-		StitchTypes.K2TOG, StitchTypes.P2TOG:
-			_cells.draw_line(Vector2(inset.position.x, inset.end.y), Vector2(inset.end.x, inset.position.y), INK, 1.5)
-			dot = cell == StitchTypes.P2TOG
-		StitchTypes.SSK, StitchTypes.SSP:
-			_cells.draw_line(inset.position, inset.end, INK, 1.5)
-			dot = cell == StitchTypes.SSP
-		StitchTypes.YO:
-			_cells.draw_arc(rect.get_center(), CELL * 0.28, 0.0, TAU, 16, INK, 1.5)
-		_:
-			var text: String = StitchTypes.get_type(cell).abbreviation if StitchTypes.has(cell) else "?"
-			_cells.draw_string(font, Vector2(rect.position.x, rect.position.y + CELL * 0.7), text,
-				HORIZONTAL_ALIGNMENT_CENTER, CELL, 8, INK)
-	if dot:
-		_cells.draw_circle(rect.get_center() + (Vector2(0.0, 3.0) if cell != StitchTypes.PURL else Vector2.ZERO), 2.5, INK)
 
 
 func _current_column() -> int:

@@ -36,6 +36,18 @@ func _init(p_template: StringName, p_in_the_round: bool, p_cast_on_count: int, p
 		row_colours.append(DEFAULT_COLOUR)
 
 
+## An independent copy: editing either leaves the other as it was.
+func copy() -> Pattern:
+	var chart_copy: Array[Array] = []
+	for cells: Array in chart:
+		chart_copy.append(cells.duplicate())
+	var result: Pattern = Pattern.new(template, in_the_round, cast_on_count, chart_copy, yarn_weight)
+	result.name = name
+	result.row_colours = row_colours.duplicate()
+	result.stitch_markers = stitch_markers.duplicate()
+	return result
+
+
 ## The pattern's name, or its Product Template's (e.g. "Scarf").
 func title() -> String:
 	return name if not name.is_empty() else String(template).capitalize()
@@ -44,6 +56,14 @@ func title() -> String:
 ## The yarn row `row` (1-based) is knitted in.
 func yarn_for_row(row: int) -> Yarn:
 	return Yarn.new(row_colours[row - 1], yarn_weight)
+
+
+## The yarn colour of each round of the knitted fabric: round 0 (the cast-on) in
+## row 1's yarn, then one per chart row.
+func round_colours() -> PackedColorArray:
+	var colours: PackedColorArray = PackedColorArray([row_colours[0]] if not row_colours.is_empty() else [DEFAULT_COLOUR])
+	colours.append_array(PackedColorArray(row_colours))
+	return colours
 
 
 ## Each distinct yarn the rows are knitted in, in the order they first appear.
