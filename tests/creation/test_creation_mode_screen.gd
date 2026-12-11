@@ -126,6 +126,70 @@ func test_knitting_and_tinking_late_in_a_full_size_scarf_stays_within_a_frame() 
 	assert_true(tink_ms < FRAME_BUDGET_MS, "%.2f ms per tink" % tink_ms)
 
 
+func test_freestyle_keys_make_any_stitch_with_no_deviations_and_no_next_action_hint() -> void:
+	var project: Project = _open_project(_freestyle(ROW_WIDTH))
+	_press(KEY_C, ROW_WIDTH)
+	assert_true(_hint().begins_with(CreationModeScreen.FREESTYLE_HINT), _hint())
+	_press(KEY_P)
+	_press(KEY_K)
+	_press(KEY_T)
+	assert_true(project.session.is_wrong_side(), "p, k, k2tog took the four loops")
+	_press(KEY_Y)
+	_press(KEY_K)
+	_press(KEY_S)
+	var graph: StitchGraph = project.session.stitch_graph()
+	var made: Array[StringName] = []
+	for id: int in range(ROW_WIDTH, graph.size()):
+		made.append(graph.get_stitch(id).type)
+	assert_eq(made, [StitchTypes.PURL, StitchTypes.KNIT, StitchTypes.K2TOG, StitchTypes.YO, StitchTypes.KNIT,
+		StitchTypes.SSK] as Array[StringName])
+	assert_eq(project.session.deviations().size(), 0)
+	assert_eq(project.session.current_round(), 3)
+	assert_true(_hint().begins_with(CreationModeScreen.FREESTYLE_HINT), _hint())
+	assert_false(_hint().contains("Next"), _hint())
+
+
+func test_binding_off_a_freestyle_project_makes_a_product_patterned_on_what_was_knitted() -> void:
+	var project: Project = _open_project(_freestyle(ROW_WIDTH))
+	var products: Array[Product] = []
+	_screen.product_made.connect(func(product: Product) -> void: products.append(product))
+	_press(KEY_C, ROW_WIDTH)
+	_press(KEY_B)
+	assert_eq(project.session.phase(), KnittingSession.Phase.KNITTING, "a row first")
+	_press(KEY_P, ROW_WIDTH)
+	_press(KEY_B, ROW_WIDTH)
+	assert_eq(products.size(), 1)
+	assert_eq(products[0].title(), "Freestyle dishcloth")
+	assert_eq(products[0].pattern.chart, [Knitted.repeat([StitchTypes.PURL], ROW_WIDTH)] as Array[Array])
+	assert_true(products[0].deviations.is_empty())
+
+
+func test_knitting_late_in_a_full_size_freestyle_scarf_stays_within_a_frame() -> void:
+	var width: int = 60
+	var project: Project = _freestyle(width)
+	while project.session.stitch_graph().size() < width * 251:
+		project.session.apply(KnittingSession.CAST_ON if project.session.phase() == KnittingSession.Phase.CASTING_ON
+			else StitchTypes.KNIT)
+	_open_project(project)
+	var presses: int = 2 * width
+	var started_at: int = Time.get_ticks_usec()
+	_press(KEY_K, presses)
+	var stitch_ms: float = (Time.get_ticks_usec() - started_at) / 1000.0 / presses
+	print("      freestyle scarf of %d stitches: %.2f ms per stitch" % [project.session.stitch_graph().size(), stitch_ms])
+	assert_eq(project.session.stitch_graph().size(), width * 253, "every press was knitted")
+	assert_true(stitch_ms < FRAME_BUDGET_MS / 2.0, "%.2f ms per stitch" % stitch_ms)
+
+
+func _freestyle(cast_on_count: int) -> Project:
+	return Project.from_freestyle(FreestyleSetup.new(ProductTemplates.DISHCLOTH, cast_on_count,
+		Yarn.new(Pattern.DEFAULT_COLOUR, Yarn.Weight.WORSTED)))
+
+
+## The next-action hint (or the Freestyle note in its place).
+func _hint() -> String:
+	return _screen.hint()
+
+
 ## A garter swatch: every row knit (wrong-side rows charted as purl bumps).
 func _garter_pattern(rows: int, width: int = ROW_WIDTH) -> Pattern:
 	var chart: Array[Array] = []

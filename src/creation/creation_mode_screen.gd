@@ -5,6 +5,8 @@ extends Control
 ## stitch; the chart (current stitch outlined), the next-action hint, row and
 ## stitch counters and the Stitch Palette sit around it. Flat work turns at the
 ## end of each row. Backspace tinks. Binding off the last stitch makes a Product.
+## A Freestyle project has no target chart and no next-action hint: the chart
+## panel shows the stitches made so far, and any stitch is accepted.
 
 ## An action was made or tinked (emitted before `product_made` on the last bind-off).
 signal project_changed
@@ -19,12 +21,15 @@ const PANEL_COLOUR := Color(0.99, 0.96, 0.9, 0.92)
 const TEXT_COLOUR := Color(0.22, 0.17, 0.14)
 const HINT_COLOUR := Color(0.1, 0.45, 0.85)
 const PROBLEM_COLOUR := Color(0.7, 0.2, 0.15)
+## Shown in place of the next-action hint while knitting Freestyle.
+const FREESTYLE_HINT := "Freestyle: make any stitch"
 
 var _project: Project
 var _stitch_size: Vector2
 ## Yarn colour per round: the cast-on in row 1's yarn, then one per chart row.
 var _round_colours: PackedColorArray
-## Stitches on the needle after each chart row (the pattern does not change while knitting).
+## Stitches on the needle after each chart row (the pattern does not change
+## while knitting); empty in Freestyle.
 var _row_stitch_counts: PackedInt32Array
 var _relaxer: FabricRelaxer
 var _renderer: FabricRenderer
@@ -64,14 +69,19 @@ func save_problem() -> String:
 	return _save_problem.text
 
 
+## The next-action hint as shown (in Freestyle, the note shown in its place).
+func hint() -> String:
+	return _hint.text
+
+
 func _ready() -> void:
 	assert(_project != null, "open() a project first")
 	KnittingInput.ensure_actions()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_stitch_size = _project.pattern.yarn_for_row(1).stitch_size()
-	_round_colours = _project.pattern.round_colours()
-	_row_stitch_counts = _project.pattern.row_stitch_counts()
+	_stitch_size = _project.stitch_size()
+	_round_colours = _project.round_colours()
+	_row_stitch_counts = PackedInt32Array() if _project.is_freestyle() else _project.pattern.row_stitch_counts()
 	_relaxer = FabricRelaxer.new(_stitch_size)
 	_build_stage()
 	_build_panels()
@@ -123,7 +133,7 @@ func _show_progress() -> void:
 	for deviation: Deviation in session.deviations():
 		marked.append(deviation.stitch_id)
 	_renderer.show_deviation_beads(marked, _relaxer, _stitch_size)
-	if not _project.pattern.in_the_round and session.is_wrong_side() != _showing_wrong_side:
+	if not _project.in_the_round() and session.is_wrong_side() != _showing_wrong_side:
 		_turn_work(session.is_wrong_side())
 	if graph.size() > 0:
 		var newest: Vector3 = _relaxer.frame(graph.size() - 1).position
@@ -149,15 +159,19 @@ func _counter_text() -> String:
 	var made: int = session.stitch_position()
 	match session.phase():
 		KnittingSession.Phase.CASTING_ON:
-			return "Cast on %d of %d" % [made, _project.pattern.cast_on_count]
+			return "Cast on %d of %d" % [made, _project.cast_on_count()]
 		KnittingSession.Phase.BINDING_OFF, KnittingSession.Phase.FINISHED:
 			return "Bind off %d of %d" % [made, made + session.loops_left()]
-	var row_word: String = "Round" if _project.pattern.in_the_round else "Row"
-	var rows: int = _project.pattern.chart.size()
+	var row_word: String = "Round" if _project.in_the_round() else "Row"
 	var round_index: int = session.current_round()
+	var side: String = "" if _project.in_the_round() else (" (wrong side)" if session.is_wrong_side() else " (right side)")
+	if _project.is_freestyle():
+		# As many stitches as there are loops to work, unless shaping changes that.
+		var expected: int = made + session.loops_left()
+		return "%s %d%s · stitch %d of %d" % [row_word, round_index, side, mini(made + 1, expected), expected]
+	var rows: int = _project.pattern.chart.size()
 	if round_index > rows:
 		return "%s %d (after the chart) · stitch %d" % [row_word, round_index, made + 1]
-	var side: String = "" if _project.pattern.in_the_round else (" (wrong side)" if session.is_wrong_side() else " (right side)")
 	# The chart's count, unless Deviations left more stitches on the needles.
 	var stitches: int = maxi(_row_stitch_counts[round_index - 1], made + session.loops_left())
 	return "%s %d of %d%s · stitch %d of %d" % [row_word, round_index, rows, side, mini(made + 1, stitches), stitches]
@@ -166,7 +180,12 @@ func _counter_text() -> String:
 func _hint_text() -> String:
 	if _project.is_finished():
 		return "Bound off!"
-	var expected: StringName = _project.session.expected_action()
+	var session: KnittingSession = _project.session
+	if _project.is_freestyle() and session.phase() == KnittingSession.Phase.KNITTING:
+		if session.can_make(KnittingSession.BIND_OFF):
+			return "%s, or bind off (press %s)" % [FREESTYLE_HINT, KnittingInput.key_label(KnittingInput.input_action_for(KnittingSession.BIND_OFF))]
+		return FREESTYLE_HINT
+	var expected: StringName = session.expected_action()
 	if expected.is_empty():
 		return "Off the chart: knit any stitch"
 	var key: String = KnittingInput.key_label(KnittingInput.input_action_for(expected))
@@ -176,8 +195,12 @@ func _hint_text() -> String:
 func _show_completion() -> void:
 	var deviations: int = _project.session.deviations().size()
 	var kept: String = "no Deviations" if deviations == 0 else ("%d Deviation%s kept in the fabric" % [deviations, "" if deviations == 1 else "s"])
-	_completion_text.text = "Finished!\nYour %s is bound off: %d stitches, %s." % [
-		_title.text.to_lower(), _project.session.stitch_graph().size(), kept]
+	var stitches: int = _project.session.stitch_graph().size()
+	if _project.is_freestyle():
+		_completion_text.text = "Finished!\nYour %s is bound off: %d stitches." % [_title.text.to_lower(), stitches]
+	else:
+		_completion_text.text = "Finished!\nYour %s is bound off: %d stitches, %s." % [
+			_title.text.to_lower(), stitches, kept]
 	_completion.visible = true
 
 
@@ -192,12 +215,12 @@ func _build_stage() -> void:
 	stage.add_child(_pivot)
 	_renderer = FabricRenderer.new()
 	_pivot.add_child(_renderer)
-	var width: float = _project.pattern.cast_on_count * _stitch_size.x
+	var width: float = _project.cast_on_count() * _stitch_size.x
 	# Roughly how wide the work looks: the row, or the diameter of the tube.
-	var view_size: float = width / PI * 1.4 if _project.pattern.in_the_round else width
-	if not _project.pattern.in_the_round:
+	var view_size: float = width / PI * 1.4 if _project.in_the_round() else width
+	if not _project.in_the_round():
 		# Turn about the centre of the cast-on row.
-		var centre: float = (_project.pattern.cast_on_count - 1) * _stitch_size.x * 0.5
+		var centre: float = (_project.cast_on_count() - 1) * _stitch_size.x * 0.5
 		_pivot.position = Vector3(centre, 0.0, 0.0)
 		_renderer.position = Vector3(-centre, 0.0, 0.0)
 	_camera = OrbitCamera.new()

@@ -12,6 +12,9 @@ extends RefCounted
 ## the next cell boundary, and loops no cell starts at (left over by a missed
 ## decrease, or extra loops in later rounds) are uncharted: nothing is expected
 ## of them and any stitch there is accepted without a Deviation.
+##
+## A Freestyle session has no chart at all: it accepts any stitch the needles
+## can take, expects no stitch type and never records a Deviation.
 
 enum Phase { CASTING_ON, KNITTING, BINDING_OFF, FINISHED }
 enum Result { ACCEPTED, REJECTED }
@@ -25,6 +28,7 @@ const NO_CELL := -1
 var _in_the_round: bool
 var _cast_on_count: int
 var _chart_rounds: Array[Array]
+var _freestyle: bool
 
 var _phase: Phase
 var _round: int
@@ -84,18 +88,24 @@ static func from_pattern(pattern: Pattern) -> KnittingSession:
 	return KnittingSession.new(pattern.in_the_round, pattern.cast_on_count, rows)
 
 
-func _init(p_in_the_round: bool, cast_on_count: int, chart_rounds: Array[Array]) -> void:
+## A Freestyle session: knitted with no pattern, flat or in the round.
+static func freestyle(p_in_the_round: bool, cast_on_count: int) -> KnittingSession:
+	return KnittingSession.new(p_in_the_round, cast_on_count, [], true)
+
+
+func _init(p_in_the_round: bool, cast_on_count: int, chart_rounds: Array[Array], p_freestyle: bool = false) -> void:
 	assert(cast_on_count > 0, "cast-on count must be positive")
 	_in_the_round = p_in_the_round
 	_cast_on_count = cast_on_count
 	_chart_rounds = chart_rounds
+	_freestyle = p_freestyle
 	_reset()
 
 
 ## Makes one physical action on the needles (CAST_ON, BIND_OFF or a stitch type id).
 ## Actions that are not physically possible right now are rejected and change nothing.
 func apply(action: StringName) -> Result:
-	if not _is_possible(action):
+	if not can_make(action):
 		return Result.REJECTED
 	_make(action)
 	return Result.ACCEPTED
@@ -163,6 +173,8 @@ func expected_action() -> StringName:
 			return BIND_OFF
 		Phase.FINISHED:
 			return &""
+	if _freestyle:
+		return &""
 	var cell: int = _current_cell()
 	if cell != NO_CELL:
 		return _row_cells[cell]
@@ -235,11 +247,16 @@ func _restore(checkpoint: Checkpoint) -> void:
 	_cell_cursor = checkpoint.cell_cursor
 
 
-func _is_possible(action: StringName) -> bool:
+## Whether `action` can be made right now: apply() accepts exactly these.
+func can_make(action: StringName) -> bool:
 	if action == CAST_ON:
 		return _phase == Phase.CASTING_ON
 	if action == BIND_OFF:
-		# Binding off starts at the beginning of a round and then continues to the end.
+		# Binding off starts at the beginning of a round and then continues to the
+		# end. Freestyle work binds off only once a round is knitted, so every
+		# Product has at least one row of stitches.
+		if _freestyle and _round < 2:
+			return false
 		return (_phase == Phase.BINDING_OFF
 			or (_phase == Phase.KNITTING and (_right_needle.is_empty() or _left_needle.is_empty())))
 	if not StitchTypes.has(action) or _phase != Phase.KNITTING:

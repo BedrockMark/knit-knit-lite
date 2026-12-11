@@ -1,10 +1,12 @@
 class_name MainMenu
 extends Control
 ## The main menu, in two columns. Knit: start a Creation Mode project from a
-## Product Template's pattern, or go back to a project in progress. Design: start
-## a new pattern from a Product Template in Design Mode, or reopen a saved one.
+## Product Template's pattern, start a Freestyle project (no pattern), or go
+## back to a project in progress. Design: start a new pattern from a Product
+## Template in Design Mode, or reopen a saved one.
 
 signal new_project_requested(template: StringName)
+signal freestyle_requested(setup: FreestyleSetup)
 signal continue_requested(project_id: String)
 signal new_pattern_requested(template: StringName)
 signal pattern_requested(pattern_id: String)
@@ -71,6 +73,10 @@ func _knit_column() -> VBoxContainer:
 	for template: StringName in ProductTemplates.ids():
 		column.add_child(_button(TEMPLATE_BLURBS.get(template, String(template).capitalize()),
 			func() -> void: new_project_requested.emit(template)))
+	column.add_child(_label("Knit freestyle", 20))
+	var freestyle: FreestyleForm = FreestyleForm.new()
+	freestyle.start_requested.connect(func(setup: FreestyleSetup) -> void: freestyle_requested.emit(setup))
+	column.add_child(freestyle)
 	if not projects_in_progress.is_empty():
 		column.add_child(_label("Continue knitting", 20))
 		for entry: SaveFolder.Entry in projects_in_progress:

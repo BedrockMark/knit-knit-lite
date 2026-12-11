@@ -1,7 +1,8 @@
 class_name App
 extends Node
 ## The game's root: switches between the main menu, Design Mode (saving and
-## reopening Patterns; "Knit this" starts a project) and Creation Mode. Projects
+## reopening Patterns; "Knit this" starts a project) and Creation Mode (a
+## project following a pattern, or a Freestyle one started from the menu). Projects
 ## in progress autosave to the save folder after every action and tink, and the
 ## menu lists them to resume; binding off saves the Product and removes the
 ## Project. Screens of projects opened this run are kept (not freed) so their
@@ -45,6 +46,7 @@ func _show_menu() -> void:
 	_message = ""
 	menu.new_project_requested.connect(func(template: StringName) -> void:
 		_start_project(ProductTemplates.create(template)))
+	menu.freestyle_requested.connect(func(setup: FreestyleSetup) -> void: _start(Project.from_freestyle(setup)))
 	menu.continue_requested.connect(_continue_project)
 	menu.new_pattern_requested.connect(func(template: StringName) -> void:
 		_design(ProductTemplates.create(template), ""))
@@ -74,7 +76,11 @@ func _design(pattern: Pattern, id: String) -> void:
 
 ## Starts a Creation Mode project knitting `pattern` (which should pass Pattern.check()).
 func _start_project(pattern: Pattern) -> void:
-	var project: Project = Project.from_pattern(pattern)
+	_start(Project.from_pattern(pattern))
+
+
+## Saves a new project and opens it in Creation Mode.
+func _start(project: Project) -> void:
 	var id: String = saves.save_project(project)
 	if id.is_empty():
 		_message = "The new project could not be saved, so it was not started."

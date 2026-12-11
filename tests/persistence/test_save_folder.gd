@@ -61,12 +61,103 @@ func test_a_project_saved_mid_row_resumes_to_the_same_fabric_as_an_uninterrupted
 	assert_eq(resumed.session.deviations().size(), session.deviations().size())
 
 
+func test_a_freestyle_project_saved_mid_row_resumes_to_the_same_fabric_with_its_setup() -> void:
+	var yarn: Yarn = Yarn.new(Color(0.55, 0.7, 0.5), Yarn.Weight.BULKY)
+	var project: Project = Project.from_freestyle(FreestyleSetup.new(ProductTemplates.SCARF, 5, yarn))
+	var session: KnittingSession = project.session
+	var actions: Array[StringName] = [K, P, StitchTypes.K2TOG, StitchTypes.YO, K, P, StitchTypes.M1LP]
+	for i: int in 5:
+		actions.push_front(KnittingSession.CAST_ON)
+	session.apply_all(actions)
+	var id: String = SaveFolder.new(_path).save_project(project)
+	var reopened: SaveFolder = SaveFolder.new(_path)
+	assert_eq(_titles(reopened.projects()), PackedStringArray(["Freestyle scarf, row 2"]))
+	var loaded: LoadResult = reopened.load_project(id)
+	assert_eq(loaded.error, "")
+	var resumed: Project = loaded.value as Project
+	assert_true(resumed.is_freestyle(), "still Freestyle")
+	assert_eq(resumed.freestyle.template, ProductTemplates.SCARF)
+	assert_eq(resumed.freestyle.cast_on_count, 5)
+	assert_eq(resumed.freestyle.yarn.colour, yarn.colour)
+	assert_eq(resumed.freestyle.yarn.weight, Yarn.Weight.BULKY)
+	assert_eq(resumed.session.stitch_position(), 2)
+	var rest: Array[StringName] = [StitchTypes.SSP, P, K, KnittingSession.BIND_OFF, KnittingSession.BIND_OFF]
+	assert_eq(session.apply_all(rest), -1)
+	assert_eq(resumed.session.apply_all(rest), -1)
+	assert_true(resumed.session.stitch_graph().equals(session.stitch_graph()), "same Stitch Graph")
+	assert_eq(resumed.session.deviations().size(), 0)
+
+
+func test_a_freestyle_product_reopens_with_the_pattern_it_was_knitted_as() -> void:
+	var yarn: Yarn = Yarn.new(Color(0.4, 0.6, 0.75), Yarn.Weight.FINGERING)
+	var project: Project = Project.from_freestyle(FreestyleSetup.new(ProductTemplates.BEANIE, 4, yarn))
+	var actions: Array[StringName] = [K, StitchTypes.K2TOG, StitchTypes.M1R, P, K, K, K, K]
+	for i: int in 4:
+		actions.push_front(KnittingSession.CAST_ON)
+	for i: int in 4:
+		actions.append(KnittingSession.BIND_OFF)
+	assert_eq(project.session.apply_all(actions), -1)
+	var product: Product = project.to_product()
+	var id: String = SaveFolder.new(_path).save_product(product)
+	var folder: SaveFolder = SaveFolder.new(_path)
+	assert_eq(_titles(folder.products()), PackedStringArray(["Freestyle beanie"]))
+	var loaded: LoadResult = folder.load_product(id)
+	assert_eq(loaded.error, "")
+	var reopened: Product = loaded.value as Product
+	_assert_same_pattern(reopened.pattern, product.pattern)
+	assert_eq(reopened.deviations.size(), 0)
+	assert_eq(reopened.yarns[0].colour, yarn.colour)
+	assert_true(reopened.stitch_graph().equals(project.session.stitch_graph()), "the shape is knitted again")
+
+
+func test_a_freestyle_project_replays_with_the_construction_method_it_was_saved_with() -> void:
+	# As if the scarf template were knitted in the round when the project was started.
+	var setup: FreestyleSetup = FreestyleSetup.new(ProductTemplates.SCARF, 3, Yarn.new(Pattern.DEFAULT_COLOUR, Yarn.Weight.WORSTED))
+	setup.in_the_round = true
+	var project: Project = Project.from_freestyle(setup)
+	project.session.apply_all([KnittingSession.CAST_ON, KnittingSession.CAST_ON, KnittingSession.CAST_ON, K, K, K]
+		as Array[StringName])
+	var id: String = SaveFolder.new(_path).save_project(project)
+	var resumed: Project = SaveFolder.new(_path).load_project(id).value as Project
+	assert_true(resumed.in_the_round())
+	assert_true(resumed.session.stitch_graph().equals(project.session.stitch_graph()), "same Stitch Graph")
+
+
+func test_a_damaged_freestyle_setup_is_rejected() -> void:
+	var setup: FreestyleSetup = FreestyleSetup.new(ProductTemplates.SCARF, 5, Yarn.new(Pattern.DEFAULT_COLOUR, Yarn.Weight.WORSTED))
+	var id: String = SaveFolder.new(_path).save_project(Project.from_freestyle(setup))
+	var text: String = FileAccess.get_file_as_string(_file("projects", id))
+	var cases: Dictionary[String, String] = {
+		text.replace("\"template\":\"scarf\"", "\"template\":\"sock\""): "This project file is damaged: its product template is unknown (sock).",
+		text.replace("\"in_the_round\":false", "\"in_the_round\":\"no\""): "This project file is damaged: its in the round is missing or invalid.",
+		text.replace("\"cast_on_count\":5", "\"cast_on_count\":0"): "This project file is damaged: its cast on count is missing or invalid.",
+		text.replace("\"yarn_weight\":\"worsted\"", "\"yarn_weight\":\"lace\""): "This project file is damaged: its yarn weight is unknown (lace).",
+		text.replace("\"colour\":[", "\"colour\":[\"red\","): "This project file is damaged: its yarn colour is not three numbers.",
+		text.replace("\"freestyle\":{", "\"freestyle\":\"scarf\",\"old\":{"): "This project file is damaged: its freestyle is missing or invalid.",
+	}
+	for damaged: String in cases:
+		TempFolder.write_file(_file("projects", id), damaged)
+		var error: String = SaveFolder.new(_path).load_project(id).error
+		assert_true(error.begins_with(cases[damaged]), "%s\n  for: %s" % [error, damaged.left(80)])
+
+
+func test_a_project_saved_in_the_first_format_still_opens() -> void:
+	var project: Project = Project.from_pattern(_ribbing(8, 4))
+	for i: int in 10:
+		project.session.apply(project.session.expected_action())
+	var id: String = SaveFolder.new(_path).save_project(project)
+	_edit_file("projects", id, func(document: Dictionary) -> void: document["version"] = 1)
+	var loaded: LoadResult = SaveFolder.new(_path).load_project(id)
+	assert_eq(loaded.error, "")
+	assert_eq((loaded.value as Project).session.action_log(), project.session.action_log())
+
+
 func test_a_project_from_a_newer_version_is_listed_and_rejected_with_a_clear_message() -> void:
 	var id: String = SaveFolder.new(_path).save_project(Project.from_pattern(_ribbing(8, 4)))
-	_edit_file("projects", id, func(document: Dictionary) -> void: document["version"] = 2)
+	_edit_file("projects", id, func(document: Dictionary) -> void: document["version"] = 3)
 	var folder: SaveFolder = SaveFolder.new(_path)
-	var message: String = ("This project was saved by a newer version of Knit Knit Lite (project format 2; "
-		+ "this version reads up to 1). Update the game to open it.")
+	var message: String = ("This project was saved by a newer version of Knit Knit Lite (project format 3; "
+		+ "this version reads up to 2). Update the game to open it.")
 	assert_eq(folder.load_project(id).error, message)
 	assert_eq(folder.load_project(id).value, null)
 	var entries: Array[SaveFolder.Entry] = folder.projects()

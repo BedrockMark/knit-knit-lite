@@ -20,21 +20,10 @@ const PANEL_COLOUR := Color(0.99, 0.96, 0.9, 0.95)
 const TEXT_COLOUR := Color(0.22, 0.17, 0.14)
 const PROBLEM_COLOUR := Color(0.7, 0.2, 0.15)
 const QUIET_COLOUR := Color(0.45, 0.4, 0.36)
-const SELECTED_COLOUR := Color(0.1, 0.45, 0.85)
 const SIDE_WIDTH := 340.0
 const MAX_CAST_ON := 200
 const MAX_ROWS := 400
-const YARN_COLOURS: Array[Color] = [
-	Pattern.DEFAULT_COLOUR,
-	Color(0.93, 0.87, 0.76),
-	Color(0.95, 0.72, 0.35),
-	Color(0.55, 0.7, 0.5),
-	Color(0.4, 0.6, 0.75),
-	Color(0.55, 0.45, 0.7),
-	Color(0.45, 0.3, 0.25),
-	Color(0.3, 0.3, 0.33),
-]
-const WEIGHTS: Array[Yarn.Weight] = [Yarn.Weight.FINGERING, Yarn.Weight.WORSTED, Yarn.Weight.BULKY]
+const WEIGHTS := YarnChoices.WEIGHTS
 
 var _editor: PatternEditor
 var _pattern_id: String = ""
@@ -463,16 +452,14 @@ func _build_size_controls(side: VBoxContainer) -> void:
 
 func _build_yarn_controls(side: VBoxContainer) -> void:
 	side.add_child(_label("Yarn", 16))
-	_weight = OptionButton.new()
-	for weight: Yarn.Weight in WEIGHTS:
-		_weight.add_item(String(Yarn.Weight.find_key(weight)).capitalize())
+	_weight = YarnChoices.weight_picker(_editor.pattern().yarn_weight)
 	_weight.item_selected.connect(func(index: int) -> void:
 		_edit(func() -> void: _editor.set_yarn_weight(WEIGHTS[index])))
 	side.add_child(_weight)
 	_swatches = GridContainer.new()
 	_swatches.columns = 8
 	side.add_child(_swatches)
-	for colour: Color in YARN_COLOURS:
+	for colour: Color in YarnChoices.COLOURS:
 		_add_swatch(colour)
 	_choose_colour(_colour)
 	side.add_child(_button("Knit the whole pattern in this colour", func() -> void:
@@ -484,18 +471,7 @@ func _build_yarn_controls(side: VBoxContainer) -> void:
 
 
 func _add_swatch(colour: Color) -> void:
-	var button: Button = Button.new()
-	button.toggle_mode = true
-	button.focus_mode = Control.FOCUS_NONE
-	button.custom_minimum_size = Vector2(32.0, 32.0)
-	for state: String in ["normal", "hover", "pressed", "hover_pressed"]:
-		var style: StyleBoxFlat = StyleBoxFlat.new()
-		style.bg_color = colour
-		style.set_corner_radius_all(6)
-		if state.contains("pressed"):
-			style.set_border_width_all(3)
-			style.border_color = SELECTED_COLOUR
-		button.add_theme_stylebox_override(state, style)
+	var button: Button = YarnChoices.swatch(colour)
 	button.pressed.connect(func() -> void: _choose_colour(colour))
 	_swatches.add_child(button)
 	_colour_buttons[colour] = button

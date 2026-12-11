@@ -12,10 +12,10 @@ extends RefCounted
 const PATTERN := "pattern"
 const PROJECT := "project"
 const PRODUCT := "product"
-## The format version of each kind this build writes and reads. Every kind is at
-## its first version; a later format bumps its number and reads the older ones
-## by converting them.
-const VERSIONS: Dictionary[String, int] = {PATTERN: 1, PROJECT: 1, PRODUCT: 1}
+## The format version of each kind this build writes and reads. A later format
+## bumps its number and reads the older ones by converting them. Project format
+## 2 added Freestyle projects; a format 1 project reads as it is.
+const VERSIONS: Dictionary[String, int] = {PATTERN: 1, PROJECT: 2, PRODUCT: 1}
 const NO_STITCH_CELL := "."
 
 
@@ -29,11 +29,23 @@ static func pattern_from_json(text: String) -> LoadResult:
 	return reader.result(_read_pattern(reader, document), document)
 
 
-## A Project is its Pattern plus its action log (one string, actions separated
-## by spaces); its title is its progress, e.g. "Scarf, row 12".
+## A Project is its Pattern (or, knitted Freestyle, its "freestyle" setup:
+## template, construction method, cast-on count and yarn) plus its action log
+## (one string, actions separated by spaces); its title is its progress, e.g.
+## "Scarf, row 12".
 static func project_to_json(project: Project) -> String:
 	var document: Dictionary = _header(PROJECT, project.progress_text())
-	document["pattern"] = _pattern_document(project.pattern)
+	if project.is_freestyle():
+		var setup: FreestyleSetup = project.freestyle
+		document["freestyle"] = {
+			"template": String(setup.template),
+			"in_the_round": setup.in_the_round,
+			"cast_on_count": setup.cast_on_count,
+			"colour": _colour_list(setup.yarn.colour),
+			"yarn_weight": _weight_name(setup.yarn.weight),
+		}
+	else:
+		document["pattern"] = _pattern_document(project.pattern)
 	document["actions"] = " ".join(PackedStringArray(project.session.action_log()))
 	return JSON.stringify(document, "", false)
 
@@ -105,24 +117,51 @@ static func _header(kind: String, title: String) -> Dictionary:
 	return {"kind": kind, "version": VERSIONS[kind], "title": title}
 
 
-## The knittable pattern and action log in a project or product document,
-## replayed into a Project; null (with the reason in `reader`) if any part is
-## damaged or an action cannot be made.
+## The knittable pattern (or Freestyle setup) and action log in a project or
+## product document, replayed into a Project; null (with the reason in `reader`)
+## if any part is damaged or an action cannot be made.
 static func _read_project(reader: Reader, document: Dictionary) -> Project:
-	var pattern: Pattern = _read_pattern(reader, reader.nested(document, "pattern", PATTERN))
-	if pattern != null and not pattern.check().is_valid():
-		reader.fail("its pattern cannot be knitted (%s)" % pattern.check().reason)
+	var pattern: Pattern = null
+	var setup: FreestyleSetup = null
+	if document.has("freestyle"):
+		setup = _read_freestyle(reader, reader.dictionary(document, "freestyle"))
+	else:
+		pattern = _read_pattern(reader, reader.nested(document, "pattern", PATTERN))
+		if pattern != null and not pattern.check().is_valid():
+			reader.fail("its pattern cannot be knitted (%s)" % pattern.check().reason)
 	var actions: Array[StringName] = []
 	for action: String in reader.text(document, "actions").split(" ", false):
 		actions.append(StringName(action))
 	if not reader.is_ok():
 		return null
-	var project: Project = Project.from_pattern(pattern)
+	var project: Project = Project.from_freestyle(setup) if setup != null else Project.from_pattern(pattern)
 	var rejected: int = project.session.apply_all(actions)
 	if rejected != -1:
 		reader.fail("its action %d (%s) cannot be made" % [rejected + 1, actions[rejected]])
 		return null
 	return project
+
+
+## The Freestyle setup in `fields`, or null (with the reason in `reader`).
+static func _read_freestyle(reader: Reader, fields: Dictionary) -> FreestyleSetup:
+	var template: StringName = _read_template(reader, fields)
+	var in_the_round: bool = reader.flag(fields, "in_the_round")
+	var cast_on_count: int = reader.whole(fields, "cast_on_count", 1)
+	var colour: Color = _read_colour(reader, fields.get("colour"), "its yarn colour")
+	var weight: Yarn.Weight = _read_weight(reader, fields)
+	if not reader.is_ok():
+		return null
+	var setup: FreestyleSetup = FreestyleSetup.new(template, cast_on_count, Yarn.new(colour, weight))
+	setup.in_the_round = in_the_round
+	return setup
+
+
+## A ProductTemplates id.
+static func _read_template(reader: Reader, fields: Dictionary) -> StringName:
+	var template: String = reader.text(fields, "template")
+	if reader.is_ok() and not StringName(template) in ProductTemplates.ids():
+		reader.fail("its product template is unknown (%s)" % template)
+	return StringName(template)
 
 
 static func _read_deviation(reader: Reader, fields: Dictionary) -> Deviation:
@@ -170,9 +209,7 @@ static func _pattern_document(pattern: Pattern) -> Dictionary:
 ## The Pattern in `document`, or null (with the reason in `reader`).
 static func _read_pattern(reader: Reader, document: Dictionary) -> Pattern:
 	var name: String = reader.text(document, "name")
-	var template: String = reader.text(document, "template")
-	if reader.is_ok() and not StringName(template) in ProductTemplates.ids():
-		reader.fail("its product template is unknown (%s)" % template)
+	var template: StringName = _read_template(reader, document)
 	var in_the_round: bool = reader.flag(document, "in_the_round")
 	var cast_on_count: int = reader.whole(document, "cast_on_count", 1)
 	var weight: Yarn.Weight = _read_weight(reader, document)
@@ -192,7 +229,7 @@ static func _read_pattern(reader: Reader, document: Dictionary) -> Pattern:
 		markers.append(int(marker))
 	if not reader.is_ok():
 		return null
-	var pattern: Pattern = Pattern.new(StringName(template), in_the_round, cast_on_count, chart, weight)
+	var pattern: Pattern = Pattern.new(template, in_the_round, cast_on_count, chart, weight)
 	pattern.name = name
 	pattern.row_colours = colours
 	pattern.stitch_markers = markers
@@ -328,6 +365,13 @@ class Reader:
 			return int(value)
 		_missing(key)
 		return minimum
+
+	func dictionary(document: Dictionary, key: String) -> Dictionary:
+		var value: Variant = _field(document, key)
+		if value is Dictionary:
+			return value
+		_missing(key)
+		return {}
 
 	func list(document: Dictionary, key: String) -> Array:
 		var value: Variant = _field(document, key)

@@ -6,8 +6,13 @@ extends Control
 ## worked from (right-side rows on the right). Large charts scroll to keep the
 ## current stitch in view.
 ##
-## Two layers: the cells (redrawn only when the chart scrolls) and the marks on
-## top (redrawn after every stitch), so knitting a stitch costs a few rectangles.
+## A Freestyle project has no target chart: the view shows the stitches made so
+## far (the session's WorkedChart) and outlines where the next stitch goes.
+##
+## Two layers: the cells (redrawn only when the chart scrolls, or in Freestyle
+## when a row is finished or reshaped) and the marks on top (redrawn after every
+## stitch; in Freestyle they include the row being knitted), so knitting a
+## stitch costs a few rectangles.
 
 const CELL := 18.0
 const NUMBER_MARGIN := 30.0
@@ -16,8 +21,13 @@ const CURRENT_COLOUR := Color(0.1, 0.45, 0.85)
 const DEVIATION_COLOUR := Color(0.85, 0.15, 0.1)
 const WORKED_SHADE := Color(0.25, 0.18, 0.1, 0.22)
 
+## The pattern followed; null in Freestyle.
 var _pattern: Pattern
 var _session: KnittingSession
+var _in_the_round: bool
+var _round_colours: PackedColorArray
+## In Freestyle, the stitches made so far (rebuilt on every refresh); else null.
+var _worked: WorkedChart
 var _columns: int = 0
 ## Chart cells where Deviations were made: Vector2i(column, row).
 var _deviation_cells: Array[Vector2i] = []
@@ -27,6 +37,8 @@ var _cells: Control
 var _marks: Control
 ## The scrolled window: Vector4i(bottom row, first column, rows shown, columns shown).
 var _window: Vector4i = Vector4i(-1, -1, 0, 0)
+## In Freestyle, what the cells layer was drawn for: Vector3i(columns, rows, row being knitted).
+var _worked_drawn: Vector3i = Vector3i(-1, -1, -1)
 var _left: float = 0.0
 
 
@@ -45,35 +57,65 @@ func _ready() -> void:
 func show_project(project: Project) -> void:
 	_pattern = project.pattern
 	_session = project.session
+	_in_the_round = project.in_the_round()
+	_round_colours = project.round_colours()
 	_columns = 0
-	for row: Array in _pattern.chart:
-		_columns = maxi(_columns, row.size())
+	if _pattern != null:
+		for row: Array in _pattern.chart:
+			_columns = maxi(_columns, row.size())
 	refresh()
 
 
 ## Re-reads the session; call after every action and tink.
 func refresh() -> void:
-	if _pattern == null or _cells == null or _pattern.chart.is_empty():
+	if _session == null or _cells == null:
 		return
-	_deviation_cells.clear()
-	for deviation: Deviation in _session.deviations():
-		var column: int = _pattern.chart_column(deviation.round_index, deviation.cell,
-			_is_wrong_side_row(deviation.round_index))
-		if column >= 0:
-			_deviation_cells.append(Vector2i(column, deviation.round_index))
+	var redraw_cells: bool = false
+	if _pattern == null:
+		_worked = WorkedChart.new(_session)
+		_columns = _worked.width()
+		var drawn: Vector3i = Vector3i(_columns, _worked.row_count(), _live_row())
+		redraw_cells = drawn != _worked_drawn
+		_worked_drawn = drawn
+	else:
+		_deviation_cells.clear()
+		for deviation: Deviation in _session.deviations():
+			var column: int = _pattern.chart_column(deviation.round_index, deviation.cell,
+				_is_wrong_side_row(deviation.round_index))
+			if column >= 0:
+				_deviation_cells.append(Vector2i(column, deviation.round_index))
 	var current: int = _current_column()
 	if current >= 0:
 		_focus_column = current
 	var window: Vector4i = _scrolled_window()
-	if window != _window:
+	if window != _window or redraw_cells:
 		_window = window
 		_left = NUMBER_MARGIN + (size.x - 2.0 * NUMBER_MARGIN - window.w * CELL) * 0.5
 		_cells.queue_redraw()
 	_marks.queue_redraw()
 
 
+func _row_count() -> int:
+	return _worked.row_count() if _pattern == null else _pattern.chart.size()
+
+
+## Row `row`'s cells by chart column.
+func _row_cells(row: int) -> Array:
+	return _worked.row(row) if _pattern == null else _pattern.chart[row - 1]
+
+
+## In Freestyle, the row being knitted (drawn with the marks, as it changes
+## every stitch); otherwise 0.
+func _live_row() -> int:
+	if _pattern == null and _session.phase() == KnittingSession.Phase.KNITTING:
+		return _worked.row_count()
+	return 0
+
+
 func _scrolled_window() -> Vector4i:
-	var rows: int = _pattern.chart.size()
+	var rows: int = _row_count()
+	if rows == 0:
+		return Vector4i(1, 0, 0, 0)
 	var visible_rows: int = maxi(int(size.y / CELL), 1)
 	var visible_columns: int = maxi(int((size.x - 2.0 * NUMBER_MARGIN) / CELL), 1)
 	var focus_row: int = clampi(_session.current_round(), 1, rows)
@@ -91,29 +133,48 @@ func _cell_rect(column: int, row: int) -> Rect2:
 
 
 func _draw_cells() -> void:
-	var font: Font = get_theme_default_font()
 	for row: int in range(_window.x, _window.x + _window.z):
-		var cells: Array = _pattern.chart[row - 1]
-		var tint: Color = _pattern.row_colours[row - 1].lerp(Color.WHITE, 0.78)
-		for column: int in range(_window.y, mini(_window.y + _window.w, cells.size())):
-			ChartSymbols.draw_cell(_cells, cells[column], _cell_rect(column, row), tint, font)
-		var y: float = _cell_rect(0, row).position.y
-		var number_x: float = _left - NUMBER_MARGIN + 2.0 if _is_wrong_side_row(row) else _left + _window.w * CELL + 4.0
-		_cells.draw_string(font, Vector2(number_x, y + CELL * 0.75), str(row), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, INK)
+		if row != _live_row():
+			_draw_row(_cells, row)
 
 
-## Worked stitches shaded, Deviations outlined in red, the current stitch in blue.
+## Draws row `row`'s cells in the window and its number on `layer`. In
+## Freestyle "no stitch" cells are left blank: they only line rows up, or are
+## stitches not made yet.
+func _draw_row(layer: Control, row: int) -> void:
+	var font: Font = get_theme_default_font()
+	var cells: Array = _row_cells(row)
+	var tint: Color = _round_colours[mini(row, _round_colours.size() - 1)].lerp(Color.WHITE, 0.78)
+	for column: int in range(_window.y, mini(_window.y + _window.w, cells.size())):
+		if _pattern == null and cells[column] == Pattern.NO_STITCH:
+			continue
+		ChartSymbols.draw_cell(layer, cells[column], _cell_rect(column, row), tint, font)
+	var y: float = _cell_rect(0, row).position.y
+	var number_x: float = _left - NUMBER_MARGIN + 2.0 if _is_wrong_side_row(row) else _left + _window.w * CELL + 4.0
+	layer.draw_string(font, Vector2(number_x, y + CELL * 0.75), str(row), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, INK)
+
+
+## Worked stitches shaded, Deviations outlined in red, the current stitch in
+## blue. In Freestyle: the row being knitted and where its next stitch goes.
 func _draw_marks() -> void:
 	var current_row: int = _session.current_round()
 	var top_row: int = _window.x + _window.z - 1
 	var visible: Rect2 = Rect2(_left, size.y - _window.z * CELL, _window.w * CELL, _window.z * CELL)
+	var current_column: int = _current_column()
+	if _pattern == null:
+		var live: int = _live_row()
+		if live >= _window.x and live <= top_row:
+			_draw_row(_marks, live)
+			var next: Rect2 = _cell_rect(current_column, live)
+			if current_column >= 0 and visible.encloses(next):
+				_marks.draw_rect(next.grow(1.0), CURRENT_COLOUR, false, 3.0)
+		return
 	# Rows already worked (all of them once binding off).
 	var done_rows: int = clampi(current_row - _window.x, 0, _window.z)
 	if _session.phase() == KnittingSession.Phase.BINDING_OFF or _session.phase() == KnittingSession.Phase.FINISHED:
 		done_rows = _window.z
 	if done_rows > 0:
 		_marks.draw_rect(Rect2(_left, size.y - done_rows * CELL, _window.w * CELL, done_rows * CELL), WORKED_SHADE)
-	var current_column: int = _current_column()
 	if current_row >= _window.x and current_row <= top_row and done_rows < _window.z:
 		var row_rect: Rect2 = Rect2(_left, _cell_rect(0, current_row).position.y, _window.w * CELL, CELL)
 		if current_column >= 0:
@@ -138,9 +199,12 @@ func _draw_marks() -> void:
 			_marks.draw_rect(rect.grow(1.0), CURRENT_COLOUR, false, 3.0)
 
 
+## The column of the current stitch (in Freestyle, where the next one goes), or -1.
 func _current_column() -> int:
+	if _pattern == null:
+		return _worked.next_column()
 	return _pattern.chart_column(_session.current_round(), _session.current_cell(), _session.is_wrong_side())
 
 
 func _is_wrong_side_row(row: int) -> bool:
-	return not _pattern.in_the_round and row % 2 == 0
+	return not _in_the_round and row % 2 == 0

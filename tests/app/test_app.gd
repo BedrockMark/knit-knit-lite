@@ -108,6 +108,49 @@ func test_an_autosave_that_cannot_be_written_is_shown_until_one_succeeds() -> vo
 	assert_eq(_screen().save_problem(), "")
 
 
+func test_the_menu_starts_a_freestyle_project_from_the_chosen_template_cast_on_count_and_yarn() -> void:
+	_start_app()
+	var form: FreestyleForm = _app.find_children("*", "FreestyleForm", true, false)[0]
+	_select(form.find_child("Template", true, false), ProductTemplates.ids().find(ProductTemplates.BEANIE))
+	assert_eq((form.find_child("CastOn", true, false) as SpinBox).value, 88.0, "the beanie's cast-on to start with")
+	(form.find_child("CastOn", true, false) as SpinBox).value = 16
+	_select(form.find_child("YarnWeight", true, false), YarnChoices.WEIGHTS.find(Yarn.Weight.BULKY))
+	(form.find_child("Colour4", true, false) as Button).pressed.emit()
+	_click(FreestyleForm.START_TEXT)
+	var project: Project = _screen().project()
+	assert_true(project.is_freestyle())
+	assert_eq(project.freestyle.template, ProductTemplates.BEANIE)
+	assert_eq(project.cast_on_count(), 16)
+	assert_eq(project.freestyle.yarn.weight, Yarn.Weight.BULKY)
+	assert_eq(project.freestyle.yarn.colour, YarnChoices.COLOURS[4])
+	_press(KEY_C, 16)
+	_press(KEY_K, 16)
+	_press(KEY_P)
+	assert_eq(_titles(SaveFolder.new(_path).projects()), PackedStringArray(["Freestyle beanie, round 2"]), "autosaved")
+
+
+func test_a_freestyle_project_resumes_after_a_restart_and_binds_off_into_a_product() -> void:
+	var setup: FreestyleSetup = FreestyleSetup.new(ProductTemplates.SCARF, 6, Yarn.new(YarnChoices.COLOURS[2], Yarn.Weight.WORSTED))
+	SaveFolder.new(_path).save_project(Project.from_freestyle(setup))
+	_start_app()
+	_click("Freestyle scarf, casting on")
+	_press(KEY_C, 6)
+	_press(KEY_P, 6)
+	_press(KEY_S)
+	_start_app()
+	_click("Freestyle scarf, row 2")
+	var session: KnittingSession = _screen().project().session
+	assert_eq(session.stitch_position(), 1, "the ssk")
+	_press(KEY_K, 4)
+	_press(KEY_B, 5)
+	var folder: SaveFolder = SaveFolder.new(_path)
+	assert_eq(folder.projects().size(), 0, "the finished project is gone")
+	assert_eq(_titles(folder.products()), PackedStringArray(["Freestyle scarf"]))
+	var product: Product = folder.load_product(folder.products()[0].id).value as Product
+	assert_eq(product.pattern.chart.size(), 2)
+	assert_true(product.deviations.is_empty())
+
+
 func _project_file(id: String) -> String:
 	return _path.path_join("projects/%s.json" % id)
 
@@ -166,6 +209,19 @@ func _texts() -> PackedStringArray:
 	for node: Node in _app.find_children("*", "Label", true, false):
 		texts.append((node as Label).text)
 	return texts
+
+
+## Picks item `index` of an OptionButton, as a player would.
+func _select(option: OptionButton, index: int) -> void:
+	option.select(index)
+	option.item_selected.emit(index)
+
+
+func _titles(entries: Array[SaveFolder.Entry]) -> PackedStringArray:
+	var titles: PackedStringArray = PackedStringArray()
+	for entry: SaveFolder.Entry in entries:
+		titles.append(entry.title)
+	return titles
 
 
 func _press(key: Key, times: int = 1) -> void:
