@@ -100,6 +100,25 @@ func stitch_markers_in_round(round_index: int) -> PackedInt32Array:
 	return markers
 
 
+## The chart column of the `cell`th cell worked in row `row` (1-based), counting
+## worked cells as KnittingSession.current_cell() does: from the rightmost column
+## on a right-side row, from the leftmost when `wrong_side`, "no stitch" cells
+## left out. -1 if there is no such cell.
+func chart_column(row: int, cell: int, wrong_side: bool) -> int:
+	if row < 1 or row > chart.size() or cell < 0:
+		return -1
+	var columns: Array = chart[row - 1]
+	var worked: int = 0
+	for i: int in columns.size():
+		var column: int = i if wrong_side else columns.size() - 1 - i
+		if columns[column] == NO_STITCH:
+			continue
+		if worked == cell:
+			return column
+		worked += 1
+	return -1
+
+
 ## Row `row` (1-based) as stitch type ids in right-side working order (rightmost
 ## column first), with "no stitch" cells left out.
 func right_side_working_order(row: int) -> Array[StringName]:

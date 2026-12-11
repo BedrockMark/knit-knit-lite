@@ -54,6 +54,22 @@ func test_ssk_consumes_two_loops() -> void:
 
 # --- Deviations --------------------------------------------------------------
 
+func test_a_deviation_remembers_the_chart_cell_it_was_made_at() -> void:
+	var session: KnittingSession = KnittingSession.in_the_round(4, [[K, K, K2TOG]])
+	_cast_on(session, 4)
+	_apply_all(session, [K, P])
+	assert_eq(session.deviations()[0].cell, 1)
+
+
+func test_there_is_a_current_cell_only_on_the_chart() -> void:
+	var session: KnittingSession = KnittingSession.in_the_round(2, [[K, K]])
+	assert_eq(session.current_cell(), KnittingSession.NO_CELL, "casting on")
+	_cast_on(session, 2)
+	assert_eq(session.current_cell(), 0)
+	_apply_all(session, [K, K])
+	assert_eq(session.current_cell(), KnittingSession.NO_CELL, "the chart is knitted")
+
+
 func test_knitting_the_expected_stitch_records_no_deviation() -> void:
 	var session: KnittingSession = KnittingSession.in_the_round(3, [[K, K, K]])
 	_cast_on(session, 3)
@@ -201,13 +217,56 @@ func test_tinking_everything_leaves_an_empty_needle() -> void:
 	assert_eq(session.tink(), KnittingSession.Result.REJECTED, "nothing left to tink")
 
 
+func test_tinking_back_action_by_action_always_matches_never_having_made_them() -> void:
+	var chart: Array[Array] = [[K, K, K, M1L], [P, P, P, P], [K2TOG, K, K], [P, P, P], [K, K, K]]
+	var tinked: KnittingSession = KnittingSession.flat(3, chart)
+	_cast_on(tinked, 3)
+	# An extra yarn over, a skipped trailing increase, a missed decrease, a purl
+	# on a knit row, then binding off early.
+	_apply_all(tinked, [K, YO, K, K, P, P, P, P, P, K, K, K, K, K, P, P, BIND_OFF, BIND_OFF, BIND_OFF, BIND_OFF])
+	assert_eq(tinked.phase(), KnittingSession.Phase.FINISHED)
+	assert_true(tinked.deviations().size() >= 4, "the piece has deviations")
+	_assert_tinking_back_matches_replays(tinked, func() -> KnittingSession: return KnittingSession.flat(3, chart))
+
+
+func test_tinking_back_in_the_round_through_the_join_matches_never_having_made_them() -> void:
+	var chart: Array[Array] = [[K, K, K, K2TOG], [K, K, K], [K2TOG, K]]
+	var tinked: KnittingSession = KnittingSession.in_the_round(5, chart)
+	_cast_on(tinked, 5)
+	# A missed decrease, an extra yarn over, a decrease where a knit is charted.
+	_apply_all(tinked, [K, K, K, K, K, YO, K, K, K, K, K, K2TOG, K2TOG, K, K])
+	assert_true(tinked.deviations().size() >= 3, "the piece has deviations")
+	_assert_tinking_back_matches_replays(tinked, func() -> KnittingSession: return KnittingSession.in_the_round(5, chart))
+
+
+## Tinks `tinked` back to an empty needle, checking after every tink that it
+## matches a fresh session (from `new_session`) given the remaining actions.
+func _assert_tinking_back_matches_replays(tinked: KnittingSession, new_session: Callable) -> void:
+	var log: Array[StringName] = tinked.action_log()
+	for remaining: int in range(log.size() - 1, -1, -1):
+		tinked.tink()
+		var never: KnittingSession = new_session.call()
+		_apply_all(never, log.slice(0, remaining))
+		_assert_same_state(tinked, never)
+		if not get_failures().is_empty():
+			fail("diverged after tinking back to %d actions" % remaining)
+			return
+
+
 func _assert_same_state(actual: KnittingSession, expected: KnittingSession) -> void:
 	assert_eq(actual.phase(), expected.phase(), "phase")
 	assert_eq(actual.current_round(), expected.current_round(), "round")
 	assert_eq(actual.stitch_position(), expected.stitch_position(), "position")
 	assert_eq(actual.expected_action(), expected.expected_action(), "expected action")
 	assert_eq(actual.action_log(), expected.action_log(), "action log")
+	assert_eq(actual.loops_left(), expected.loops_left(), "loops left")
+	assert_eq(actual.current_cell(), expected.current_cell(), "current cell")
 	assert_eq(actual.deviations().size(), expected.deviations().size(), "deviations")
+	for i: int in mini(actual.deviations().size(), expected.deviations().size()):
+		var a: Deviation = actual.deviations()[i]
+		var e: Deviation = expected.deviations()[i]
+		assert_eq([a.stitch_id, a.round_index, a.position, a.cell, a.expected, a.actual],
+			[e.stitch_id, e.round_index, e.position, e.cell, e.expected, e.actual], "deviation %d" % i)
 	assert_true(actual.stitch_graph().equals(expected.stitch_graph()), "stitch graphs match")
 
 

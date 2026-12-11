@@ -39,9 +39,19 @@ class ErrorCollector extends Logger:
 var _collector: ErrorCollector = ErrorCollector.new()
 var _passed: int = 0
 var _failed: int = 0
+var _started: bool = false
 
 
-func _initialize() -> void:
+## Tests run on the first frame, once the root viewport is inside the tree, so a
+## test can add nodes to `root` and push input events through it.
+func _process(_delta: float) -> bool:
+	if not _started:
+		_started = true
+		_run_all()
+	return false
+
+
+func _run_all() -> void:
 	OS.add_logger(_collector)
 	var files: PackedStringArray = _find_test_files(TESTS_ROOT)
 	files.sort()
@@ -87,6 +97,7 @@ func _run_file(path: String) -> void:
 			_report(path, method_name, PackedStringArray(["script does not extend TestCase"]))
 			continue
 		instance.call(method_name)
+		instance.tear_down()
 		_report(path, method_name, instance.get_failures() + _collector.take())
 
 

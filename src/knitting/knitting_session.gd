@@ -43,6 +43,23 @@ var _row_cell_starts: PackedInt32Array
 var _loops_worked: int
 ## Cells before this index have been worked (or skipped).
 var _cell_cursor: int
+## Restore points for tink, one after each action that started a round, oldest first.
+var _checkpoints: Array[Checkpoint]
+
+
+## The whole session state right after an action, minus what only ever grows
+## (stitch graph, action log, Deviations), which are kept as lengths.
+class Checkpoint:
+	extends RefCounted
+	var log_size: int
+	var graph_size: int
+	var deviation_count: int
+	var phase: Phase
+	var round_index: int
+	var left_needle: Array[int]
+	var right_needle: Array[int]
+	var loops_worked: int
+	var cell_cursor: int
 
 
 ## A session knitted in the round. `chart_rounds` holds one array of stitch
@@ -84,12 +101,19 @@ func apply(action: StringName) -> Result:
 	return Result.ACCEPTED
 
 
-## Undoes the most recent action, as if it had never been made (Deviations included).
+## Tinks the most recent action, leaving the session as if it had never been
+## made (Deviations included). Goes back to the start of the action's round and
+## replays the round's earlier actions, so a tink costs at most one round.
 func tink() -> Result:
 	if _action_log.is_empty():
 		return Result.REJECTED
-	var replay: Array[StringName] = _action_log.slice(0, -1)
-	_reset()
+	var target: int = _action_log.size() - 1
+	# The first checkpoint is the empty needle (log size 0), so one always remains.
+	while _checkpoints.back().log_size > target:
+		_checkpoints.pop_back()
+	var checkpoint: Checkpoint = _checkpoints.back()
+	var replay: Array[StringName] = _action_log.slice(checkpoint.log_size, target)
+	_restore(checkpoint)
 	for action: StringName in replay:
 		_make(action)
 	return Result.ACCEPTED
@@ -107,6 +131,11 @@ func current_round() -> int:
 ## Loops made so far in the current round (or cast on / bound off so far).
 func stitch_position() -> int:
 	return _right_needle.size()
+
+
+## Loops still on the left needle, waiting to be worked this round.
+func loops_left() -> int:
+	return _left_needle.size()
 
 
 ## True while working a wrong-side row (even rows of flat work; never in the round).
@@ -131,6 +160,13 @@ func expected_action() -> StringName:
 	if _round > _chart_rounds.size() and _right_needle.is_empty():
 		return BIND_OFF
 	return &""
+
+
+## The chart cell the next stitch works, as an index into the current round's
+## cells in working order ("no stitch" cells left out), or NO_CELL while casting
+## on, binding off or off the chart.
+func current_cell() -> int:
+	return _current_cell() if _phase == Phase.KNITTING else NO_CELL
 
 
 func stitch_graph() -> StitchGraph:
@@ -160,6 +196,34 @@ func _reset() -> void:
 	_row_cell_starts = PackedInt32Array()
 	_loops_worked = 0
 	_cell_cursor = 0
+	_checkpoints = [_checkpoint()]
+
+
+func _checkpoint() -> Checkpoint:
+	var checkpoint: Checkpoint = Checkpoint.new()
+	checkpoint.log_size = _action_log.size()
+	checkpoint.graph_size = _graph.size()
+	checkpoint.deviation_count = _deviations.size()
+	checkpoint.phase = _phase
+	checkpoint.round_index = _round
+	checkpoint.left_needle = _left_needle.duplicate()
+	checkpoint.right_needle = _right_needle.duplicate()
+	checkpoint.loops_worked = _loops_worked
+	checkpoint.cell_cursor = _cell_cursor
+	return checkpoint
+
+
+func _restore(checkpoint: Checkpoint) -> void:
+	_action_log.resize(checkpoint.log_size)
+	_graph.truncate(checkpoint.graph_size)
+	_deviations.resize(checkpoint.deviation_count)
+	_phase = checkpoint.phase
+	_round = checkpoint.round_index
+	_left_needle = checkpoint.left_needle.duplicate()
+	_right_needle = checkpoint.right_needle.duplicate()
+	_load_chart_row()
+	_loops_worked = checkpoint.loops_worked
+	_cell_cursor = checkpoint.cell_cursor
 
 
 func _is_possible(action: StringName) -> bool:
@@ -181,8 +245,17 @@ func _loops_available() -> int:
 	return _left_needle.size() if not _left_needle.is_empty() else _right_needle.size()
 
 
-## Applies a possible action and logs it.
+## Applies a possible action and logs it; an action that starts a round leaves
+## a checkpoint for tink.
 func _make(action: StringName) -> void:
+	var round_before: int = _round
+	_work_needles(action)
+	if _round != round_before:
+		_checkpoints.append(_checkpoint())
+
+
+## Moves loops between the needles and records the stitches `action` makes.
+func _work_needles(action: StringName) -> void:
 	_action_log.append(action)
 	if action == CAST_ON:
 		_right_needle.append(_graph.append(CAST_ON, _round, PackedInt32Array(), false))
@@ -234,7 +307,8 @@ func _check_against_chart(action: StringName) -> void:
 func _record_deviation_if_unexpected(action: StringName) -> void:
 	var expected: StringName = expected_action()
 	if not expected.is_empty() and action != expected:
-		_deviations.append(Deviation.new(_graph.size(), _round, _right_needle.size(), expected, action))
+		_deviations.append(Deviation.new(_graph.size(), _round, _right_needle.size(), current_cell(),
+			expected, action))
 
 
 ## The chart cell that starts at the next loop, or NO_CELL. Cells left behind
@@ -270,7 +344,7 @@ func _load_chart_row() -> void:
 	_loops_worked = 0
 	_cell_cursor = 0
 	var chart_index: int = _round - 1
-	if chart_index >= _chart_rounds.size():
+	if chart_index < 0 or chart_index >= _chart_rounds.size():
 		return
 	var cells: Array = _chart_rounds[chart_index].duplicate()
 	if is_wrong_side():

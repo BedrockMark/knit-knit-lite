@@ -4,10 +4,26 @@ extends RefCounted
 ## and reports every failed assertion recorded during that method.
 
 var _failures: PackedStringArray = PackedStringArray()
+var _nodes: Array[Node] = []
 
 
 func get_failures() -> PackedStringArray:
 	return _failures
+
+
+## Adds `node` to the scene tree's root for the duration of the test.
+func add_to_tree(node: Node) -> Node:
+	(Engine.get_main_loop() as SceneTree).root.add_child(node)
+	_nodes.append(node)
+	return node
+
+
+## Called by the runner after each test: frees the nodes added with add_to_tree.
+func tear_down() -> void:
+	for node: Node in _nodes:
+		if is_instance_valid(node):
+			node.free()
+	_nodes.clear()
 
 
 func fail(message: String) -> void:

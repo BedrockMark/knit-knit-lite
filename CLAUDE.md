@@ -11,7 +11,8 @@ A cozy 3D knitting game in Godot 4.7 (typed GDScript). Vocabulary: `GLOSSARY.md`
 ## Code layout and tests
 
 - Game code in `src/` (knitting core: `src/knitting/`, pure logic, no scene nodes). Tests in `tests/`, mirroring `src/`.
-- Test runner: `tests/framework/run_tests.gd` (no dependencies). It discovers `tests/**/test_*.gd`, runs each `test_*` method of a `TestCase` subclass on a fresh instance, prints PASS/FAIL per test plus a total, fails a test on any engine/script error logged during it, and exits 1 on failure.
+- Main scene: `src/app/app.tscn`. Debug scenes in `src/debug/` (`fabric_viewer.tscn`, `creation_preview.tscn`) take user args after `--`, including `--screenshot=<path>` to save a screenshot and quit (run windowed, not headless).
+- Test runner: `tests/framework/run_tests.gd` (no dependencies). It discovers `tests/**/test_*.gd`, runs each `test_*` method of a `TestCase` subclass on a fresh instance, prints PASS/FAIL per test plus a total, fails a test on any engine/script error logged during it, and exits 1 on failure. Tests run on the first frame: a test can add nodes with `add_to_tree()` (freed after it) and push input events through the root viewport.
 - Run all tests (the `--import` step refreshes the global `class_name` cache, required whenever a `class_name` is added or renamed; `--script` mode does not rebuild it):
   - `D:\godot\Godot_v4.7.2-stable_win64_console.exe --headless --path . --import`
   - `D:\godot\Godot_v4.7.2-stable_win64_console.exe --headless --path . --script res://tests/framework/run_tests.gd` (append `-- <text>` to run only test files whose path contains it)

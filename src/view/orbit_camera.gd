@@ -11,6 +11,9 @@ extends Camera3D
 @export var yaw_degrees: float = 30.0
 @export var drag_sensitivity: float = 0.3
 @export var zoom_step: float = 1.1
+## Shifts the view sideways by this fraction of the distance (positive: the
+## target appears left of centre), e.g. to keep it clear of a side panel.
+@export var side_shift: float = 0.0
 
 
 func _ready() -> void:
@@ -39,3 +42,4 @@ func refresh() -> void:
 	var yaw: float = deg_to_rad(yaw_degrees)
 	var offset: Vector3 = Vector3(cos(pitch) * sin(yaw), sin(pitch), cos(pitch) * cos(yaw)) * distance
 	look_at_from_position(target + offset, target, Vector3.UP)
+	h_offset = side_shift * distance

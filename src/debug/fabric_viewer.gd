@@ -52,13 +52,15 @@ func _unhandled_key_input(event: InputEvent) -> void:
 func _process(_delta: float) -> void:
 	if not _animating:
 		return
+	var changed_from: int = _session.stitch_graph().size()
 	for i: int in STITCHES_PER_FRAME:
 		if _session.phase() == KnittingSession.Phase.FINISHED:
 			_animating = false
 			break
 		_session.apply(_next_action())
 		_relaxer.relax_incrementally(_session.stitch_graph())
-	_draw()
+		changed_from = mini(changed_from, _relaxer.first_changed_id())
+	_draw(changed_from)
 
 
 ## Knits the whole piece, relaxes it fully and frames it.
@@ -79,8 +81,9 @@ func _show(fabric: StringName) -> void:
 	_camera.refresh()
 
 
-func _draw() -> void:
-	_renderer.show_fabric(_session.stitch_graph(), _relaxer, _yarn.stitch_size(), _yarn.colour)
+func _draw(from_id: int = 0) -> void:
+	_renderer.show_fabric(_session.stitch_graph(), _relaxer, _yarn.stitch_size(),
+		PackedColorArray([_yarn.colour]), from_id)
 
 
 ## The expected action, a knit for uncharted loops, or the planted Deviation.

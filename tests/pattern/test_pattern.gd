@@ -97,6 +97,19 @@ func test_a_session_from_a_pattern_follows_the_chart_right_to_left() -> void:
 	assert_eq(expected, [K2TOG, K, P, P, K, P])
 
 
+func test_the_cell_being_worked_maps_to_its_chart_column_on_both_sides() -> void:
+	var pattern: Pattern = _flat(4, [[P, K, NONE, K2TOG], [K, NONE, P, K]])
+	var session: KnittingSession = KnittingSession.from_pattern(pattern)
+	for i: int in 4:
+		session.apply(KnittingSession.CAST_ON)
+	var columns: Array[int] = []
+	while session.phase() == KnittingSession.Phase.KNITTING and session.expected_action() != KnittingSession.BIND_OFF:
+		columns.append(pattern.chart_column(session.current_round(), session.current_cell(), session.is_wrong_side()))
+		session.apply(session.expected_action())
+	# Row 1 right to left, skipping the "no stitch" column; row 2 left to right.
+	assert_eq(columns, [3, 1, 0, 0, 2, 3])
+
+
 func test_a_session_from_a_pattern_in_the_round_has_no_wrong_side() -> void:
 	var pattern: Pattern = Pattern.new(&"beanie", true, 2, [[K, P], [K, P]], Yarn.Weight.WORSTED)
 	var session: KnittingSession = KnittingSession.from_pattern(pattern)
