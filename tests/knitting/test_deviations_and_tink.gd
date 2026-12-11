@@ -112,6 +112,38 @@ func test_an_extra_yarn_over_is_a_deviation_that_adds_a_stitch() -> void:
 	assert_eq(session.deviations().size(), 1)
 
 
+func test_an_extra_yarn_over_leaves_the_charted_stitch_still_expected() -> void:
+	var session: KnittingSession = KnittingSession.in_the_round(3, [[K, P, K]])
+	_cast_on(session, 3)
+	_apply_all(session, [K, YO])
+	assert_eq(session.expected_action(), P, "the yarn over used no loop, so the purl is still due")
+	_apply_all(session, [K])
+	assert_eq(session.deviations().size(), 2, "the knit where the purl was charted is flagged too")
+
+
+func test_a_skipped_yarn_over_is_one_deviation_and_the_chart_carries_on() -> void:
+	var session: KnittingSession = KnittingSession.in_the_round(2, [[K, YO, P]])
+	_cast_on(session, 2)
+	_apply_all(session, [K, P])
+	assert_eq(session.deviations().size(), 1)
+	assert_eq(session.deviations()[0].expected, YO)
+	assert_eq(session.current_round(), 2)
+
+
+func test_a_round_short_of_loops_does_not_wait_for_a_cell_it_cannot_work() -> void:
+	# An extra decrease in round 1 leaves round 2 one loop short of its chart.
+	var session: KnittingSession = KnittingSession.in_the_round(4, [[K, K, K, K], [K, K, K, K]])
+	_cast_on(session, 4)
+	_apply_all(session, [K2TOG, K, K, K, K])
+	assert_eq(session.current_round(), 2)
+	assert_eq(session.stitch_position(), 2)
+	_apply_all(session, [K])
+	assert_eq(session.current_round(), 3, "the round ends when its loops run out")
+	assert_eq(session.expected_action(), BIND_OFF)
+	_apply_all(session, [BIND_OFF, BIND_OFF, BIND_OFF])
+	assert_eq(session.deviations().size(), 1, "only the extra decrease")
+
+
 func test_deviations_on_a_wrong_side_row_compare_physical_actions() -> void:
 	var session: KnittingSession = KnittingSession.flat(2, [[K, K], [K, K]])
 	_cast_on(session, 2)

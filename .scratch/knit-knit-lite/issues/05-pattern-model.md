@@ -25,3 +25,4 @@
 - **Stripes:** `row_colours` (one per chart row) with one `yarn_weight` per pattern; `yarn_for_row(row)`. Graph stitches and the renderer don't carry colour yet; stitches still render in one colour (Creation/Design screens will need per-row colour).
 - **Markers:** `stitch_markers` are cast-on loop indices; `stitch_markers_in_round(n)` carries them through decreases. The beanie template marks the start of the round and its 8 crown sections.
 - **Finished size:** widest row and row count over the yarn weight's gauge; in the round the width is the circumference. Templates (worsted): dishcloth 30 sts × 40 garter rows (16.7 cm square), scarf 30 sts k2p2 rib × 240 rows (16.7 × 100 cm), beanie 88 sts (48.9 cm round, 8 rib + 32 plain + 20 crown rounds).
+- **Review fixes:** `stitch_markers_in_round` doc corrected (loops worked before each marker; in the round only); the template knit-through test now covers the scarf too.

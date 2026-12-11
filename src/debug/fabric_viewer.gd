@@ -83,7 +83,7 @@ func _draw() -> void:
 	_renderer.show_fabric(_session.stitch_graph(), _relaxer, _yarn.stitch_size(), _yarn.colour)
 
 
-## The expected action, a knit for uncharted loops, or the planted mistake.
+## The expected action, a knit for uncharted loops, or the planted Deviation.
 func _next_action() -> StringName:
 	if _fabric == &"missed" and _session.action_log().size() == MISSED_DECREASE_AT:
 		return StitchTypes.KNIT

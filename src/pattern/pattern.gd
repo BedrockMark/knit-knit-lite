@@ -79,9 +79,10 @@ func finished_size_cm() -> Vector2:
 	return Vector2(widest / gauge.x, chart.size() / gauge.y) * 10.0
 
 
-## Where the stitch markers sit in round (or row) `round_index` (1-based), as
-## stitches worked before each marker. Markers stay between the same loops of
-## the round below, so decreases before a marker move it closer to the start.
+## Where the stitch markers sit in round `round_index` (1-based), as loops of the
+## left needle worked before reaching each marker. Markers stay between the same
+## loops, so decreases in earlier rounds move them closer to the round start.
+## Markers are a knitting-in-the-round feature; flat rows are not reversed here.
 func stitch_markers_in_round(round_index: int) -> PackedInt32Array:
 	var markers: PackedInt32Array = stitch_markers.duplicate()
 	for index: int in round_index - 1:

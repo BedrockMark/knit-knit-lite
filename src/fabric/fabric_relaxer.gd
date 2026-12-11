@@ -12,13 +12,9 @@ const INCREMENTAL_ITERATIONS := 4
 ## Incremental relaxation moves only the newest stitches (this many rounds back);
 ## older fabric is treated as settled.
 const INCREMENTAL_WINDOW_ROUNDS := 2
-## Knitted fabric bunches up along the round far more easily than it stretches:
-## springs along the round resist compression only this much (relative to
-## stretch), so a round squeezed by decreases shrinks smoothly instead of buckling.
-const ROUND_GIVE := 1.0
 ## Weak bending springs along the round and up the fabric smooth the surface;
-## along the round they also resist compression in full, which keeps a squeezed
-## round (e.g. one with increases) from folding stitches past each other.
+## along the round they also keep a squeezed round (e.g. one with increases) from
+## folding stitches past each other.
 const ROUND_BENDING_STIFFNESS := 0.1
 const COLUMN_BENDING_STIFFNESS := 0.1
 ## Increases have no loop below; they are loosely tied to their neighbours' loops
@@ -37,8 +33,7 @@ var _cast_on_closed: bool = false
 var _spring_a: PackedInt32Array = PackedInt32Array()
 var _spring_b: PackedInt32Array = PackedInt32Array()
 var _spring_rest: PackedFloat32Array = PackedFloat32Array()
-var _spring_stretch: PackedFloat32Array = PackedFloat32Array()
-var _spring_compress: PackedFloat32Array = PackedFloat32Array()
+var _spring_stiffness: PackedFloat32Array = PackedFloat32Array()
 
 
 func _init(stitch_size: Vector2) -> void:
@@ -180,9 +175,7 @@ func _iterate(graph: StitchGraph, iterations: int, first_movable: int) -> void:
 			var length: float = delta.length()
 			if length < 1e-9:
 				continue
-			var stretch: float = length - _spring_rest[i]
-			var stiffness: float = _spring_stretch[i] if stretch > 0.0 else _spring_compress[i]
-			var correction: Vector3 = delta * (stretch / length * stiffness / (wa + wb))
+			var correction: Vector3 = delta * ((length - _spring_rest[i]) / length * _spring_stiffness[i] / (wa + wb))
 			_positions[a] += correction * wa
 			_positions[b] -= correction * wb
 
@@ -191,8 +184,7 @@ func _build_springs(graph: StitchGraph, first_movable: int) -> void:
 	_spring_a = PackedInt32Array()
 	_spring_b = PackedInt32Array()
 	_spring_rest = PackedFloat32Array()
-	_spring_stretch = PackedFloat32Array()
-	_spring_compress = PackedFloat32Array()
+	_spring_stiffness = PackedFloat32Array()
 	var width: float = _size.x
 	var height: float = _size.y
 	var last_round: int = graph.round_count() - 1
@@ -204,33 +196,33 @@ func _build_springs(graph: StitchGraph, first_movable: int) -> void:
 		for i: int in n:
 			var stitch: Stitch = row[i]
 			if i > 0:
-				_add_spring(row[i - 1].id, stitch.id, width, 1.0, ROUND_GIVE, first_movable)
+				_add_spring(row[i - 1].id, stitch.id, width, 1.0, first_movable)
 			if i > 1:
-				_add_spring(row[i - 2].id, stitch.id, bend_rest, ROUND_BENDING_STIFFNESS, ROUND_BENDING_STIFFNESS, first_movable)
+				_add_spring(row[i - 2].id, stitch.id, bend_rest, ROUND_BENDING_STIFFNESS, first_movable)
 			if i > 0 and _are_side_by_side_plain_stitches(graph, row[i - 1], stitch):
 				# Shear: each plain stitch stays above its own loop, not beside it.
 				var diagonal: float = Vector2(width, height).length()
-				_add_spring(row[i - 1].below[0], stitch.id, diagonal, SHEAR_STIFFNESS, SHEAR_STIFFNESS, first_movable)
-				_add_spring(stitch.below[0], row[i - 1].id, diagonal, SHEAR_STIFFNESS, SHEAR_STIFFNESS, first_movable)
+				_add_spring(row[i - 1].below[0], stitch.id, diagonal, SHEAR_STIFFNESS, first_movable)
+				_add_spring(stitch.below[0], row[i - 1].id, diagonal, SHEAR_STIFFNESS, first_movable)
 			if stitch.below.is_empty() and round_index > 0:
 				# An increase hangs in the gap between its neighbours' loops below.
 				if i > 0 and not row[i - 1].below.is_empty():
 					_add_spring(row[i - 1].below[-1], stitch.id, Vector2(width * 0.5, height).length(),
-						INCREASE_ANCHOR_STIFFNESS, INCREASE_ANCHOR_STIFFNESS, first_movable)
+						INCREASE_ANCHOR_STIFFNESS, first_movable)
 				if i < n - 1 and not row[i + 1].below.is_empty():
 					_add_spring(row[i + 1].below[0], stitch.id, Vector2(width * 0.5, height).length(),
-						INCREASE_ANCHOR_STIFFNESS, INCREASE_ANCHOR_STIFFNESS, first_movable)
+						INCREASE_ANCHOR_STIFFNESS, first_movable)
 			var parent_rest: float = height if stitch.below.size() < 2 else Vector2(width * 0.5, height).length()
 			for parent: int in stitch.below:
-				_add_spring(parent, stitch.id, parent_rest, 1.0, 1.0, first_movable)
+				_add_spring(parent, stitch.id, parent_rest, 1.0, first_movable)
 				var grandparents: PackedInt32Array = graph.get_stitch(parent).below
 				if stitch.below.size() == 1 and grandparents.size() == 1:
-					_add_spring(grandparents[0], stitch.id, 2.0 * height, COLUMN_BENDING_STIFFNESS, COLUMN_BENDING_STIFFNESS, first_movable)
+					_add_spring(grandparents[0], stitch.id, 2.0 * height, COLUMN_BENDING_STIFFNESS, first_movable)
 		if ring and n > 2:
 			# Close the ring: the round's last stitch sits beside its first.
-			_add_spring(row[n - 1].id, row[0].id, width, 1.0, ROUND_GIVE, first_movable)
-			_add_spring(row[n - 2].id, row[0].id, bend_rest, ROUND_BENDING_STIFFNESS, ROUND_BENDING_STIFFNESS, first_movable)
-			_add_spring(row[n - 1].id, row[1].id, bend_rest, ROUND_BENDING_STIFFNESS, ROUND_BENDING_STIFFNESS, first_movable)
+			_add_spring(row[n - 1].id, row[0].id, width, 1.0, first_movable)
+			_add_spring(row[n - 2].id, row[0].id, bend_rest, ROUND_BENDING_STIFFNESS, first_movable)
+			_add_spring(row[n - 1].id, row[1].id, bend_rest, ROUND_BENDING_STIFFNESS, first_movable)
 
 
 ## Two neighbouring stitches each pulled through one loop, the two loops
@@ -243,14 +235,13 @@ static func _are_side_by_side_plain_stitches(graph: StitchGraph, a: Stitch, b: S
 	return loop_a.needle_neighbour == loop_b.id or loop_b.needle_neighbour == loop_a.id
 
 
-func _add_spring(a: int, b: int, rest: float, stretch: float, compress: float, first_movable: int) -> void:
+func _add_spring(a: int, b: int, rest: float, stiffness: float, first_movable: int) -> void:
 	if a < first_movable and b < first_movable:
 		return
 	_spring_a.append(a)
 	_spring_b.append(b)
 	_spring_rest.append(rest)
-	_spring_stretch.append(stretch)
-	_spring_compress.append(compress)
+	_spring_stiffness.append(stiffness)
 
 
 # --- Frames -----------------------------------------------------------------
@@ -296,10 +287,7 @@ func _update_frames(graph: StitchGraph) -> void:
 		var up: Vector3 = Vector3.ZERO
 		var below: PackedInt32Array = graph.get_stitch(id).below
 		if not below.is_empty():
-			var parent: Vector3 = Vector3.ZERO
-			for p: int in below:
-				parent += _positions[p]
-			up += (position - parent / below.size()).normalized()
+			up += (position - _parent_centre(graph.get_stitch(id))).normalized()
 		if above_count[id] > 0:
 			up += (above_sum[id] / above_count[id] - position).normalized()
 		if up.is_zero_approx():

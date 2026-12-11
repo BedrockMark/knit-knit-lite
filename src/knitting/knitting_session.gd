@@ -222,7 +222,12 @@ func _check_against_chart(action: StringName) -> void:
 		return
 	_record_deviation_if_unexpected(action)
 	var cell: int = _current_cell()
-	if cell != NO_CELL:
+	if cell == NO_CELL:
+		return
+	var cell_consumes: int = StitchTypes.get_type(_row_cells[cell]).loops_consumed
+	var action_consumes: int = 1 if action == BIND_OFF else StitchTypes.get_type(action).loops_consumed
+	# An extra increase uses no loop, so the cell it was made at is still due.
+	if action_consumes > 0 or cell_consumes == 0:
 		_cell_cursor = cell + 1
 
 
@@ -233,14 +238,18 @@ func _record_deviation_if_unexpected(action: StringName) -> void:
 
 
 ## The chart cell that starts at the next loop, or NO_CELL. Cells left behind
-## by a stitch that consumed more loops than charted are skipped.
+## by a stitch that consumed more loops than charted are skipped, and a cell
+## needing more loops than are left (the round is short after a Deviation) is
+## not workable, so it is not current.
 func _current_cell() -> int:
 	var cell: int = _cell_cursor
 	while cell < _row_cells.size() and _row_cell_starts[cell] < _loops_worked:
 		cell += 1
-	if cell < _row_cells.size() and _row_cell_starts[cell] == _loops_worked:
-		return cell
-	return NO_CELL
+	if cell >= _row_cells.size() or _row_cell_starts[cell] != _loops_worked:
+		return NO_CELL
+	if StitchTypes.get_type(_row_cells[cell]).loops_consumed > _left_needle.size():
+		return NO_CELL
+	return cell
 
 
 ## Moves the finished round onto the left needle. In the round the first loop

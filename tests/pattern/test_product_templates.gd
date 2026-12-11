@@ -49,7 +49,7 @@ func test_the_beanie_marks_the_round_start_and_crown_sections() -> void:
 
 
 func test_every_template_can_be_knitted_to_the_end_without_deviations() -> void:
-	for id: StringName in [ProductTemplates.DISHCLOTH, ProductTemplates.BEANIE]:
+	for id: StringName in ProductTemplates.ids():
 		var session: KnittingSession = KnittingSession.from_pattern(ProductTemplates.create(id))
 		Knitted.follow_chart(session)
 		assert_eq(session.phase(), KnittingSession.Phase.FINISHED, id)
