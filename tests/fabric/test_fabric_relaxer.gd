@@ -116,3 +116,42 @@ func _max_deviation(values: PackedFloat32Array, mean: float) -> float:
 	for v: float in values:
 		worst = maxf(worst, absf(v - mean))
 	return worst
+
+
+func test_a_flat_swatch_lies_in_a_plane_sized_by_its_gauge() -> void:
+	var size: Vector2 = Yarn.new(Color.WHITE, Yarn.Weight.WORSTED).stitch_size()
+	var graph: StitchGraph = Knitted.swatch(20, 16)
+	var relaxer: FabricRelaxer = FabricRelaxer.relaxed(graph, size)
+	var bounds: AABB = _bounds(graph, relaxer)
+	# Stitch centres span one stitch less than the fabric in each direction.
+	var width: float = bounds.size.x + size.x
+	var height: float = bounds.size.y + size.y
+	assert_true(absf(width - 20 * size.x) < 20 * size.x * 0.1, "width %.4f vs %.4f" % [width, 20 * size.x])
+	# Cast-on row + 16 rows + bind-off row.
+	assert_true(absf(height - 18 * size.y) < 18 * size.y * 0.1, "height %.4f vs %.4f" % [height, 18 * size.y])
+	assert_true(bounds.size.z < size.x * 0.1, "flat (depth %.4f)" % bounds.size.z)
+
+
+func test_bulkier_yarn_knits_a_larger_swatch() -> void:
+	var graph: StitchGraph = Knitted.swatch(12, 10, true)
+	var worsted: AABB = _bounds(graph, FabricRelaxer.relaxed(graph, Yarn.new(Color.WHITE, Yarn.Weight.WORSTED).stitch_size()))
+	var bulky: AABB = _bounds(graph, FabricRelaxer.relaxed(graph, Yarn.new(Color.WHITE, Yarn.Weight.BULKY).stitch_size()))
+	assert_true(bulky.size.x > worsted.size.x * 1.3, "wider")
+	assert_true(bulky.size.y > worsted.size.y * 1.3, "taller")
+
+
+func test_every_row_of_flat_work_faces_the_same_right_side() -> void:
+	var graph: StitchGraph = Knitted.swatch(6, 4, true)
+	var relaxer: FabricRelaxer = FabricRelaxer.relaxed(graph, STITCH_SIZE)
+	var right_side: Vector3 = relaxer.frame(graph.stitches_in_round(1)[0].id).normal
+	for id: int in graph.size():
+		var frame: StitchFrame = relaxer.frame(id)
+		assert_true(frame.normal.dot(right_side) > 0.95, "stitch %d faces the right side" % id)
+		assert_true(frame.up().dot(Vector3.UP) > 0.95, "stitch %d up" % id)
+
+
+func _bounds(graph: StitchGraph, relaxer: FabricRelaxer) -> AABB:
+	var bounds: AABB = AABB(relaxer.frame(0).position, Vector3.ZERO)
+	for id: int in graph.size():
+		bounds = bounds.expand(relaxer.frame(id).position)
+	return bounds

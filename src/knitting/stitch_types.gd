@@ -4,7 +4,9 @@ extends RefCounted
 ## Adding a stitch type touches only this file (plus its mesh, later).
 
 const KNIT := &"knit"
+const PURL := &"purl"
 const K2TOG := &"k2tog"
+const P2TOG := &"p2tog"
 
 static var _types: Dictionary[StringName, StitchType] = _define()
 
@@ -26,8 +28,11 @@ static func ids() -> Array[StringName]:
 static func _define() -> Dictionary[StringName, StitchType]:
 	var types: Dictionary[StringName, StitchType] = {}
 	for type: StitchType in [
-		StitchType.new(KNIT, "k", &"purl", KEY_K, 1, 1),
-		StitchType.new(K2TOG, "k2tog", &"p2tog", KEY_T, 2, 1),
+		StitchType.new(KNIT, "k", PURL, KEY_K, 1, 1),
+		StitchType.new(PURL, "p", KNIT, KEY_P, 1, 1),
+		StitchType.new(K2TOG, "k2tog", P2TOG, KEY_T, 2, 1),
+		# Wrong-side twin of k2tog; G sits beside T on the keyboard.
+		StitchType.new(P2TOG, "p2tog", K2TOG, KEY_G, 2, 1),
 	]:
 		types[type.id] = type
 	return types

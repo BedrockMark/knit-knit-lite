@@ -76,22 +76,28 @@ func frame(id: int) -> StitchFrame:
 
 # --- Initial layout ---------------------------------------------------------
 
+## The right side faces +z in flat work. The cast-on runs left to right (+x), so
+## right-side rows, which start above the last cast-on loop, are worked right to
+## left as seen from the right side, as in real knitting.
 func _lay_out_new_stitches(graph: StitchGraph) -> void:
-	var closed: bool = graph.round_count() > 1
+	var closed: bool = graph.is_in_the_round() and graph.round_count() > 1
 	if closed != _cast_on_closed:
 		# The join: the cast-on row bends into a ring (or straightens again when tinked back).
 		_cast_on_closed = closed
 		for id: int in _positions.size():
 			if graph.get_stitch(id).round_index == 0:
 				_positions[id] = _cast_on_position(graph, id)
+	var round_sizes: PackedInt32Array = _round_sizes(graph)
 	for id: int in range(_positions.size(), graph.size()):
 		var stitch: Stitch = graph.get_stitch(id)
 		if stitch.round_index == 0:
 			_positions.append(_cast_on_position(graph, id))
-		elif not stitch.below.is_empty():
-			_positions.append(_above_position(graph, stitch))
+		elif stitch.below.is_empty():
+			_positions.append(_beside_position(graph, stitch))
+		elif graph.is_in_the_round():
+			_positions.append(_above_position_in_the_round(stitch, round_sizes))
 		else:
-			_positions.append(_beside_position(stitch))
+			_positions.append(_parent_centre(stitch) + Vector3(0.0, _size.y, 0.0))
 
 
 ## Cast-on loops sit on a line until the round joins, then on a circle.
@@ -106,27 +112,42 @@ func _cast_on_position(graph: StitchGraph, id: int) -> Vector3:
 
 ## A stitch pulled through loops below sits above them; in a complete round its
 ## distance from the axis follows the round's stitch count.
-func _above_position(graph: StitchGraph, stitch: Stitch) -> Vector3:
-	var parent: Vector3 = Vector3.ZERO
-	for id: int in stitch.below:
-		parent += _positions[id]
-	parent /= stitch.below.size()
+func _above_position_in_the_round(stitch: Stitch, round_sizes: PackedInt32Array) -> Vector3:
+	var parent: Vector3 = _parent_centre(stitch)
 	var parent_radius: float = Vector2(parent.x, parent.z).length()
 	var radius: float = parent_radius
-	if stitch.round_index < graph.round_count() - 1:
-		radius = graph.stitches_in_round(stitch.round_index).size() * _size.x / TAU
+	if stitch.round_index < round_sizes.size() - 1:
+		radius = round_sizes[stitch.round_index] * _size.x / TAU
 	var rise: float = sqrt(maxf(_size.y * _size.y - pow(radius - parent_radius, 2.0), pow(_size.y * 0.25, 2.0)))
 	var angle: float = atan2(parent.z, parent.x)
 	return Vector3(radius * cos(angle), parent.y + rise, radius * sin(angle))
 
 
-## A stitch with nothing below sits one stitch further round from its neighbour.
-func _beside_position(stitch: Stitch) -> Vector3:
+func _parent_centre(stitch: Stitch) -> Vector3:
+	var centre: Vector3 = Vector3.ZERO
+	for id: int in stitch.below:
+		centre += _positions[id]
+	return centre / stitch.below.size()
+
+
+## A stitch with nothing below sits one stitch further on from its neighbour,
+## in working direction.
+func _beside_position(graph: StitchGraph, stitch: Stitch) -> Vector3:
 	if stitch.needle_neighbour == Stitch.NONE:
 		return Vector3.ZERO
 	var neighbour: Vector3 = _positions[stitch.needle_neighbour]
+	if not graph.is_in_the_round():
+		return neighbour + Vector3(_size.x if stitch.wrong_side else -_size.x, 0.0, 0.0)
 	var radius: float = maxf(Vector2(neighbour.x, neighbour.z).length(), _size.x)
 	return neighbour.rotated(Vector3.DOWN, _size.x / radius)
+
+
+func _round_sizes(graph: StitchGraph) -> PackedInt32Array:
+	var sizes: PackedInt32Array = PackedInt32Array()
+	sizes.resize(graph.round_count())
+	for id: int in graph.size():
+		sizes[graph.get_stitch(id).round_index] += 1
+	return sizes
 
 
 # --- Relaxation -------------------------------------------------------------
@@ -169,9 +190,9 @@ func _build_springs(graph: StitchGraph, first_movable: int) -> void:
 	var last_round: int = graph.round_count() - 1
 	for round_index: int in graph.round_count():
 		var row: Array[Stitch] = graph.stitches_in_round(round_index)
-		var complete: bool = round_index < last_round
+		var ring: bool = graph.is_in_the_round() and round_index < last_round
 		var n: int = row.size()
-		var bend_rest: float = 2.0 * width * cos(PI / n) if complete and n > 2 else 2.0 * width
+		var bend_rest: float = 2.0 * width * cos(PI / n) if ring and n > 2 else 2.0 * width
 		for i: int in n:
 			var stitch: Stitch = row[i]
 			if i > 0:
@@ -184,7 +205,7 @@ func _build_springs(graph: StitchGraph, first_movable: int) -> void:
 				var grandparents: PackedInt32Array = graph.get_stitch(parent).below
 				if stitch.below.size() == 1 and grandparents.size() == 1:
 					_add_spring(grandparents[0], stitch.id, 2.0 * height, COLUMN_BENDING_STIFFNESS, COLUMN_BENDING_STIFFNESS, first_movable)
-		if complete and n > 2:
+		if ring and n > 2:
 			# Close the ring: the round's last stitch sits beside its first.
 			_add_spring(row[n - 1].id, row[0].id, width, 1.0, ROUND_GIVE, first_movable)
 			_add_spring(row[n - 2].id, row[0].id, bend_rest, ROUND_BENDING_STIFFNESS, ROUND_BENDING_STIFFNESS * ROUND_GIVE, first_movable)
@@ -225,7 +246,7 @@ func _update_frames(graph: StitchGraph) -> void:
 			for parent: int in row[i].below:
 				above_sum[parent] += _positions[row[i].id]
 				above_count[parent] += 1
-		if round_index < last_round and row.size() > 2:
+		if graph.is_in_the_round() and round_index < last_round and row.size() > 2:
 			previous[row[0].id] = row.back().id
 			next[row.back().id] = row[0].id
 	_frames = []
@@ -234,8 +255,12 @@ func _update_frames(graph: StitchGraph) -> void:
 		var before: Vector3 = _positions[previous[id]] if previous[id] != Stitch.NONE else position
 		var after: Vector3 = _positions[next[id]] if next[id] != Stitch.NONE else position
 		var tangent: Vector3 = (after - before).normalized()
+		# Tangents follow right-side working order: flat rows worked in the other
+		# direction (the cast-on and wrong-side rows) are flipped.
+		if not graph.is_in_the_round() and graph.get_stitch(id).round_index % 2 == 0:
+			tangent = -tangent
 		if tangent == Vector3.ZERO:
-			tangent = Vector3.RIGHT
+			tangent = Vector3.LEFT
 		var up: Vector3 = Vector3.UP
 		var below: PackedInt32Array = graph.get_stitch(id).below
 		if not below.is_empty():

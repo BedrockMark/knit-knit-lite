@@ -1,30 +1,28 @@
 extends Node3D
-## Debug viewer: knits a scripted beanie through the knitting core, relaxes it
-## and renders it with an orbit camera.
-## Keys: Space = re-knit stitch by stitch (incremental relaxation), F = fully relax.
-## Run with `-- --screenshot=<path>` to save a screenshot and quit (`--pitch=<deg>` sets the view angle).
+## Debug viewer: knits a scripted piece through the knitting core (following its
+## expected actions through to the bind-off), relaxes it and renders it with an
+## orbit camera.
+## Keys: 1 = beanie, 2 = stockinette swatch, 3 = garter swatch,
+## Space = re-knit stitch by stitch (incremental relaxation), F = fully relax.
+## Run with `-- --screenshot=<path>` to save a screenshot and quit;
+## `--fabric=beanie|stockinette|garter` and `--pitch=<deg>` pick what and from where.
 
-## Bulky yarn: about 12 stitches and 16 rounds per 10 cm (metres per stitch).
-const STITCH_SIZE := Vector2(0.1 / 12.0, 0.1 / 16.0)
-const CAST_ON_COUNT := 40
-const YARN_COLOUR := Color(0.85, 0.45, 0.4)
+const FABRICS: Array[StringName] = [&"beanie", &"stockinette", &"garter"]
 const STITCHES_PER_FRAME := 4
 
+var _yarn: Yarn = Yarn.new(Color(0.85, 0.45, 0.4), Yarn.Weight.BULKY)
+var _fabric: StringName = &"beanie"
 var _session: KnittingSession
 var _relaxer: FabricRelaxer
 var _renderer: FabricRenderer
-var _actions: Array[StringName] = []
-var _next_action: int = 0
+var _camera: OrbitCamera
 var _animating: bool = false
 
 
 func _ready() -> void:
 	_build_stage()
-	_actions = _beanie_actions()
-	_session = _knit(_actions.size())
-	_relaxer = FabricRelaxer.relaxed(_session.stitch_graph(), STITCH_SIZE)
-	_renderer.show_fabric(_session.stitch_graph(), _relaxer, STITCH_SIZE, YARN_COLOUR)
-	var screenshot_path: String = _screenshot_path()
+	_show(StringName(_user_arg("--fabric=", "beanie")))
+	var screenshot_path: String = _user_arg("--screenshot=", "")
 	if not screenshot_path.is_empty():
 		for i: int in 5:
 			await get_tree().process_frame
@@ -36,44 +34,100 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var key: InputEventKey = event as InputEventKey
 	if key == null or not key.pressed or key.echo:
 		return
-	if key.keycode == KEY_SPACE:
-		_session = _knit(0)
-		_relaxer = FabricRelaxer.new(STITCH_SIZE)
-		_next_action = 0
-		_animating = true
-	elif key.keycode == KEY_F:
-		_relaxer.relax_fully(_session.stitch_graph())
-		_renderer.show_fabric(_session.stitch_graph(), _relaxer, STITCH_SIZE, YARN_COLOUR)
+	match key.keycode:
+		KEY_1, KEY_2, KEY_3:
+			_show(FABRICS[key.keycode - KEY_1])
+		KEY_SPACE:
+			_session = _new_session()
+			_relaxer = FabricRelaxer.new(_yarn.stitch_size())
+			_animating = true
+		KEY_F:
+			_relaxer.relax_fully(_session.stitch_graph())
+			_draw()
 
 
 func _process(_delta: float) -> void:
 	if not _animating:
 		return
 	for i: int in STITCHES_PER_FRAME:
-		if _next_action >= _actions.size():
+		if _session.phase() == KnittingSession.Phase.FINISHED:
 			_animating = false
 			break
-		_session.apply(_actions[_next_action])
-		_next_action += 1
+		_session.apply(_session.expected_action())
 		_relaxer.relax_incrementally(_session.stitch_graph())
-	_renderer.show_fabric(_session.stitch_graph(), _relaxer, STITCH_SIZE, YARN_COLOUR)
+	_draw()
 
 
-func _knit(count: int) -> KnittingSession:
-	var session: KnittingSession = KnittingSession.in_the_round(CAST_ON_COUNT, _beanie_chart())
-	for i: int in count:
-		session.apply(_actions[i])
-	return session
+## Knits the whole piece, relaxes it fully and frames it.
+func _show(fabric: StringName) -> void:
+	_fabric = fabric
+	_animating = false
+	_session = _new_session()
+	while _session.phase() != KnittingSession.Phase.FINISHED:
+		_session.apply(_session.expected_action())
+	_relaxer = FabricRelaxer.relaxed(_session.stitch_graph(), _yarn.stitch_size())
+	_draw()
+	var bounds: AABB = AABB(_relaxer.frame(0).position, Vector3.ZERO)
+	for id: int in _relaxer.size():
+		bounds = bounds.expand(_relaxer.frame(id).position)
+	_camera.target = bounds.get_center()
+	_camera.distance = bounds.get_longest_axis_size() * 1.8
+	_camera.yaw_degrees = 30.0 if _fabric == &"beanie" else 0.0
+	_camera.refresh()
+
+
+func _draw() -> void:
+	_renderer.show_fabric(_session.stitch_graph(), _relaxer, _yarn.stitch_size(), _yarn.colour)
+
+
+func _new_session() -> KnittingSession:
+	match _fabric:
+		&"stockinette":
+			return KnittingSession.flat(16, _rows(16, 20))
+		&"garter":
+			return KnittingSession.flat(16, _rows(16, 20, true))
+	return KnittingSession.in_the_round(40, _beanie_chart())
+
+
+## `rows` chart rows of `width` stitches.
+## Stockinette charts knit on right-side rows and purl on wrong-side rows (all
+## knit from the right side); garter charts purl bumps on the wrong-side rows.
+func _rows(width: int, rows: int, garter: bool = false) -> Array[Array]:
+	var chart: Array[Array] = []
+	for row: int in rows:
+		var wrong_side: bool = row % 2 == 1
+		var cell: StringName = StitchTypes.PURL if garter and wrong_side else StitchTypes.KNIT
+		chart.append(_repeat([cell], width))
+	return chart
+
+
+func _beanie_chart() -> Array[Array]:
+	var rounds: Array[Array] = []
+	for i: int in 10:
+		rounds.append(_repeat([StitchTypes.KNIT], 40))
+	for knits: int in [3, 2, 1, 0]:
+		var section: Array[StringName] = _repeat([StitchTypes.KNIT], knits)
+		section.append(StitchTypes.K2TOG)
+		rounds.append(_repeat(section, 8))
+		if knits > 0:
+			rounds.append(_repeat([StitchTypes.KNIT], 8 * (knits + 1)))
+	rounds.append(_repeat([StitchTypes.K2TOG], 4))
+	return rounds
+
+
+func _repeat(section: Array[StringName], times: int) -> Array[StringName]:
+	var result: Array[StringName] = []
+	for i: int in times:
+		result.append_array(section)
+	return result
 
 
 func _build_stage() -> void:
 	_renderer = FabricRenderer.new()
 	add_child(_renderer)
-	var camera: OrbitCamera = OrbitCamera.new()
-	camera.target = Vector3(0.0, 0.04, 0.0)
-	camera.distance = 0.17
-	camera.pitch_degrees = float(_user_arg("--pitch=", "25"))
-	add_child(camera)
+	_camera = OrbitCamera.new()
+	_camera.pitch_degrees = float(_user_arg("--pitch=", "25"))
+	add_child(_camera)
 	var light: DirectionalLight3D = DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-50.0, 30.0, 0.0)
 	light.shadow_enabled = true
@@ -87,38 +141,6 @@ func _build_stage() -> void:
 	var world: WorldEnvironment = WorldEnvironment.new()
 	world.environment = environment
 	add_child(world)
-
-
-func _beanie_chart() -> Array[Array]:
-	var rounds: Array[Array] = []
-	for i: int in 10:
-		rounds.append(_repeat([StitchTypes.KNIT], CAST_ON_COUNT))
-	for knits: int in [3, 2, 1, 0]:
-		var section: Array[StringName] = _repeat([StitchTypes.KNIT], knits)
-		section.append(StitchTypes.K2TOG)
-		rounds.append(_repeat(section, 8))
-		if knits > 0:
-			rounds.append(_repeat([StitchTypes.KNIT], 8 * (knits + 1)))
-	rounds.append(_repeat([StitchTypes.K2TOG], 4))
-	return rounds
-
-
-func _beanie_actions() -> Array[StringName]:
-	var actions: Array[StringName] = _repeat([KnittingSession.CAST_ON], CAST_ON_COUNT)
-	for chart_round: Array in _beanie_chart():
-		actions.append_array(chart_round)
-	return actions
-
-
-func _repeat(section: Array[StringName], times: int) -> Array[StringName]:
-	var result: Array[StringName] = []
-	for i: int in times:
-		result.append_array(section)
-	return result
-
-
-func _screenshot_path() -> String:
-	return _user_arg("--screenshot=", "")
 
 
 func _user_arg(prefix: String, default: String) -> String:

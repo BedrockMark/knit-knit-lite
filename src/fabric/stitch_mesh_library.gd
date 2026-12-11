@@ -1,8 +1,8 @@
 class_name StitchMeshLibrary
 extends RefCounted
-## One mesh per stitch type, behind a single interface, so the procedural
-## placeholders here can be swapped for modelled meshes without touching the
-## renderer. Meshes are unit-sized: x across the stitch (left to right as seen
+## One mesh per stitch type as it looks from the right side, behind a single
+## interface, so the procedural placeholders here can be swapped for modelled
+## meshes without touching the renderer. Meshes are unit-sized: x across the stitch (left to right as seen
 ## from the right side), y up the fabric, z out of the right side; the renderer
 ## scales them to the stitch's rest size.
 
@@ -19,8 +19,19 @@ static func mesh_for(type: StringName) -> Mesh:
 
 static func _build(type: StringName) -> Mesh:
 	match type:
-		KnittingSession.CAST_ON:
+		KnittingSession.CAST_ON, KnittingSession.BIND_OFF:
 			return _merge([_leg(Vector2(-0.5, 0.0), Vector2(0.5, 0.0), LEG_RADIUS * 0.8)])
+		StitchTypes.PURL:
+			# A horizontal bump standing out of the fabric.
+			return _merge([
+				_leg(Vector2(-0.5, 0.0), Vector2(0.0, 0.2), LEG_RADIUS * 1.1, 0.1),
+				_leg(Vector2(0.0, 0.2), Vector2(0.5, 0.0), LEG_RADIUS * 1.1, 0.1),
+			])
+		StitchTypes.P2TOG:
+			return _merge([
+				_leg(Vector2(-0.5, -0.1), Vector2(0.5, -0.1), LEG_RADIUS * 1.1, 0.1),
+				_leg(Vector2(-0.5, 0.2), Vector2(0.5, 0.2), LEG_RADIUS * 1.1, 0.1),
+			])
 		StitchTypes.K2TOG:
 			# Right-leaning: two stitches pulled together, the right one on top.
 			return _merge([

@@ -67,3 +67,20 @@ static func knit_all(session: KnittingSession, actions: Array[StringName]) -> St
 		var result: KnittingSession.Result = session.apply(action)
 		assert(result == KnittingSession.Result.ACCEPTED, "fixture action rejected: %s" % action)
 	return session.stitch_graph()
+
+
+## A flat swatch of `rows` rows on `cast_on_count` stitches, bound off.
+## Stockinette (knit right-side rows, purl wrong-side rows) or garter (knit every row).
+static func swatch(cast_on_count: int, rows: int, garter: bool = false) -> StitchGraph:
+	var chart: Array[Array] = []
+	for row: int in rows:
+		var wrong_side: bool = row % 2 == 1
+		chart.append(repeat([StitchTypes.PURL if garter and wrong_side else K], cast_on_count))
+	var session: KnittingSession = KnittingSession.flat(cast_on_count, chart)
+	for i: int in cast_on_count:
+		session.apply(CAST_ON)
+	while session.phase() != KnittingSession.Phase.FINISHED:
+		var action: StringName = session.expected_action()
+		assert(not action.is_empty(), "swatch chart ran out")
+		session.apply(action)
+	return session.stitch_graph()

@@ -32,9 +32,41 @@ func test_k2tog_default_shortcut_is_t() -> void:
 
 
 func test_registry_lists_defined_stitch_types() -> void:
-	assert_eq(StitchTypes.ids(), [StitchTypes.KNIT, StitchTypes.K2TOG])
+	assert_eq(StitchTypes.ids(), [StitchTypes.KNIT, StitchTypes.PURL, StitchTypes.K2TOG, StitchTypes.P2TOG])
 
 
 func test_unknown_id_is_not_a_stitch_type() -> void:
 	assert_false(StitchTypes.has(&"cast_on"))
 	assert_true(StitchTypes.has(StitchTypes.KNIT))
+
+
+func test_purl_consumes_one_loop_and_is_worked_as_knit_on_the_wrong_side() -> void:
+	var purl: StitchType = StitchTypes.get_type(StitchTypes.PURL)
+	assert_eq(purl.abbreviation, "p")
+	assert_eq(purl.loops_consumed, 1)
+	assert_eq(purl.loops_produced, 1)
+	assert_eq(purl.wrong_side_opposite, StitchTypes.KNIT)
+	assert_eq(purl.default_shortcut, KEY_P)
+
+
+func test_p2tog_is_the_wrong_side_k2tog() -> void:
+	var p2tog: StitchType = StitchTypes.get_type(StitchTypes.P2TOG)
+	assert_eq(p2tog.loops_consumed, 2)
+	assert_eq(p2tog.loops_produced, 1)
+	assert_eq(p2tog.wrong_side_opposite, StitchTypes.K2TOG)
+
+
+func test_every_wrong_side_opposite_is_a_stitch_type_that_maps_back() -> void:
+	for id: StringName in StitchTypes.ids():
+		var opposite: StringName = StitchTypes.get_type(id).wrong_side_opposite
+		assert_true(StitchTypes.has(opposite), "%s's opposite %s is defined" % [id, opposite])
+		if StitchTypes.has(opposite):
+			assert_eq(StitchTypes.get_type(opposite).wrong_side_opposite, id, "%s round trip" % id)
+
+
+func test_default_shortcuts_are_unique() -> void:
+	var seen: Dictionary[Key, StringName] = {}
+	for id: StringName in StitchTypes.ids():
+		var key: Key = StitchTypes.get_type(id).default_shortcut
+		assert_false(seen.has(key), "%s shares a shortcut with %s" % [id, seen.get(key, &"")])
+		seen[key] = id

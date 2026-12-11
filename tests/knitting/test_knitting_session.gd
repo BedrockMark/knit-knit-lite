@@ -155,11 +155,11 @@ func test_expected_action_follows_the_chart_through_each_round() -> void:
 	assert_eq(session.expected_action(), K2TOG)
 
 
-func test_nothing_is_expected_once_the_chart_is_knitted() -> void:
+func test_bind_off_is_expected_once_the_chart_is_knitted() -> void:
 	var session: KnittingSession = KnittingSession.in_the_round(2, [[K, K]])
 	_cast_on(session, 2)
 	_apply_all(session, [K, K])
-	assert_eq(session.expected_action(), &"")
+	assert_eq(session.expected_action(), KnittingSession.BIND_OFF)
 	assert_eq(session.apply(K), KnittingSession.Result.ACCEPTED, "knitting past the chart is still physically possible")
 
 

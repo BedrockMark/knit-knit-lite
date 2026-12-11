@@ -33,7 +33,7 @@ func test_the_beanie_follows_the_chart_to_the_end() -> void:
 	for action: StringName in Knitted.beanie_actions():
 		assert_eq(session.expected_action(), action)
 		session.apply(action)
-	assert_eq(session.expected_action(), &"")
+	assert_eq(session.expected_action(), KnittingSession.BIND_OFF)
 	assert_eq(session.current_round(), 15)
 
 

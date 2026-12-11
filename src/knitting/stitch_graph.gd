@@ -3,7 +3,17 @@ extends RefCounted
 ## The fabric as data: every stitch in the order it was made. Ids are indices.
 ## Produced by a KnittingSession; the only input to the relaxer and renderer.
 
+var _in_the_round: bool
 var _stitches: Array[Stitch] = []
+
+
+func _init(p_in_the_round: bool) -> void:
+	_in_the_round = p_in_the_round
+
+
+## True for work in the round (a tube), false for flat work.
+func is_in_the_round() -> bool:
+	return _in_the_round
 
 
 func size() -> int:
@@ -25,7 +35,7 @@ func stitches_in_round(round_index: int) -> Array[Stitch]:
 
 
 func equals(other: StitchGraph) -> bool:
-	if size() != other.size():
+	if size() != other.size() or _in_the_round != other.is_in_the_round():
 		return false
 	for id: int in size():
 		if not _stitches[id].equals(other.get_stitch(id)):
@@ -34,8 +44,8 @@ func equals(other: StitchGraph) -> bool:
 
 
 ## Adds a stitch made right after the previous one and returns its id.
-func append(type: StringName, round_index: int, below: PackedInt32Array) -> int:
+func append(type: StringName, round_index: int, below: PackedInt32Array, wrong_side: bool) -> int:
 	var id: int = _stitches.size()
 	var neighbour: int = id - 1 if id > 0 else Stitch.NONE
-	_stitches.append(Stitch.new(id, type, round_index, neighbour, below))
+	_stitches.append(Stitch.new(id, type, round_index, neighbour, below, wrong_side))
 	return id
