@@ -52,7 +52,7 @@ static func relaxed(graph: StitchGraph, stitch_size: Vector2) -> FabricRelaxer:
 func relax_fully(graph: StitchGraph) -> void:
 	_positions = PackedVector3Array()
 	_cast_on_closed = false
-	_lay_out_new_stitches(graph)
+	_lay_out_new_stitches(graph, true)
 	_iterate(graph, FULL_ITERATIONS, 0)
 	_update_frames(graph)
 
@@ -82,7 +82,10 @@ func frame(id: int) -> StitchFrame:
 ## The right side faces +z in flat work. The cast-on runs left to right (+x), so
 ## right-side rows, which start above the last cast-on loop, are worked right to
 ## left as seen from the right side, as in real knitting.
-func _lay_out_new_stitches(graph: StitchGraph) -> void:
+## With `space_rows`, each round is spread to its rest width once laid out, so
+## stitches the round below has no loop for (stacked increases) do not start on
+## top of their neighbours.
+func _lay_out_new_stitches(graph: StitchGraph, space_rows: bool = false) -> void:
 	var closed: bool = graph.is_in_the_round() and graph.round_count() > 1
 	if closed != _cast_on_closed:
 		# The join: the cast-on row bends into a ring (or straightens again when tinked back).
@@ -91,6 +94,7 @@ func _lay_out_new_stitches(graph: StitchGraph) -> void:
 			if graph.get_stitch(id).round_index == 0:
 				_positions[id] = _cast_on_position(graph, id)
 	var round_sizes: PackedInt32Array = _round_sizes(graph)
+	var round_start: int = _positions.size()
 	for id: int in range(_positions.size(), graph.size()):
 		var stitch: Stitch = graph.get_stitch(id)
 		if stitch.round_index == 0:
@@ -101,6 +105,36 @@ func _lay_out_new_stitches(graph: StitchGraph) -> void:
 			_positions.append(_above_position_in_the_round(stitch, round_sizes))
 		else:
 			_positions.append(_parent_centre(stitch) + Vector3(0.0, _size.y, 0.0))
+		var round_ends: bool = id == graph.size() - 1 or graph.get_stitch(id + 1).round_index != stitch.round_index
+		if round_ends:
+			if space_rows and stitch.round_index > 0:
+				_space_evenly(graph, round_start, id + 1)
+			round_start = id + 1
+
+
+## Spreads the stitches `first`..`end - 1` (one round) to rest width: a flat row
+## along its line about its centre, a joined round evenly around its ring from
+## its first stitch. A round still open at the top of the work is left as laid.
+func _space_evenly(graph: StitchGraph, first: int, end: int) -> void:
+	var count: int = end - first
+	if not graph.is_in_the_round():
+		var centre: float = 0.0
+		for id: int in range(first, end):
+			centre += _positions[id].x
+		centre /= count
+		# Right-side rows (odd) are worked towards -x.
+		var step: float = -_size.x if graph.get_stitch(first).round_index % 2 == 1 else _size.x
+		for i: int in count:
+			_positions[first + i].x = centre + (i - (count - 1) * 0.5) * step
+		return
+	if end == graph.size() or count < 3:
+		return
+	var start_angle: float = atan2(_positions[first].z, _positions[first].x)
+	for i: int in count:
+		var p: Vector3 = _positions[first + i]
+		var radius: float = Vector2(p.x, p.z).length()
+		var angle: float = start_angle + TAU * i / count
+		_positions[first + i] = Vector3(radius * cos(angle), p.y, radius * sin(angle))
 
 
 ## Cast-on loops sit on a line until the round joins, then on a circle.

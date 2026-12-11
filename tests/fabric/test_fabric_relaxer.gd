@@ -178,7 +178,43 @@ func test_increases_relax_into_place_without_artefacts() -> void:
 	var chart: Array[Array] = [Knitted.repeat([k], 10), Knitted.repeat([p], 10), eyelets,
 		Knitted.repeat([p], 10), widen, Knitted.repeat([p], 12)]
 	var graph: StitchGraph = Knitted.follow_chart(KnittingSession.flat(10, chart))
-	var relaxer: FabricRelaxer = FabricRelaxer.relaxed(graph, STITCH_SIZE)
+	_assert_rows_lie_flat_in_working_order(graph, FabricRelaxer.relaxed(graph, STITCH_SIZE))
+
+
+func test_increases_stacked_at_the_edges_relax_into_place_without_artefacts() -> void:
+	var graph: StitchGraph = Knitted.follow_chart(KnittingSession.flat(10, _stacked_edge_increases_chart()))
+	_assert_rows_lie_flat_in_working_order(graph, FabricRelaxer.relaxed(graph, STITCH_SIZE))
+
+
+func test_stacked_increases_relaxed_after_every_stitch_also_settle_without_artefacts() -> void:
+	var session: KnittingSession = KnittingSession.flat(10, _stacked_edge_increases_chart())
+	var relaxer: FabricRelaxer = FabricRelaxer.new(STITCH_SIZE)
+	while session.phase() != KnittingSession.Phase.FINISHED:
+		session.apply(session.expected_action())
+		relaxer.relax_incrementally(session.stitch_graph())
+	_assert_rows_lie_flat_in_working_order(session.stitch_graph(), relaxer)
+
+
+func _stacked_edge_increases_chart() -> Array[Array]:
+	# Three widening rows in a row (k1, m1R, k to the last stitch, m1L, k1), each
+	# followed by a plain wrong-side row: the increases sit in the same columns.
+	var k: StringName = StitchTypes.KNIT
+	var p: StringName = StitchTypes.PURL
+	var width: int = 10
+	var chart: Array[Array] = [Knitted.repeat([k], width), Knitted.repeat([p], width)]
+	for i: int in 3:
+		var widen: Array[StringName] = [k, StitchTypes.M1R]
+		widen.append_array(Knitted.repeat([k], width - 2))
+		widen.append_array([StitchTypes.M1L, k])
+		chart.append(widen)
+		width += 2
+		chart.append(Knitted.repeat([p], width))
+	return chart
+
+
+## A flat piece relaxes flat, each row's stitches side by side in working order
+## and each stitch above the loops it was pulled through.
+func _assert_rows_lie_flat_in_working_order(graph: StitchGraph, relaxer: FabricRelaxer) -> void:
 	var bounds: AABB = _bounds(graph, relaxer)
 	assert_true(bounds.size.z < STITCH_SIZE.x * 0.1, "flat (depth %.4f)" % bounds.size.z)
 	for round_index: int in graph.round_count():
